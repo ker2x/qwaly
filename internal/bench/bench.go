@@ -215,6 +215,9 @@ func (r *runner) runCategory(ctx context.Context, items []suite.Item, rep Report
 		return ""
 	}
 	width := r.opts.Concurrency
+	if width < 1 {
+		width = 1
+	}
 	if items[0].Category == "long" {
 		width = 1 // huge prompts: one request at a time
 	}

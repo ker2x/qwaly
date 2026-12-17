@@ -100,6 +100,24 @@ func TestWorkerPoolIsContinuous(t *testing.T) {
 	}
 }
 
+func TestRunClampsNonPositiveConcurrency(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	items := []suite.Item{
+		{ID: "qa-01", Category: "qa", Prompt: "q1", Accept: []string{"1"}, Mode: "number", MaxTokens: 16},
+		{ID: "qa-02", Category: "qa", Prompt: "q2", Accept: []string{"1"}, Mode: "number", MaxTokens: 16},
+	}
+	for _, width := range []int{0, -4} {
+		rec := Run(context.Background(), Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: width}, items, NopReporter{})
+		if rec.Status != "completed" || len(rec.Rows) != len(items) {
+			t.Errorf("concurrency=%d: status=%s rows=%d, want completed and %d rows", width, rec.Status, len(rec.Rows), len(items))
+		}
+	}
+}
+
 func TestFailedIDsAndFilter(t *testing.T) {
 	rec := &Record{Rows: []Row{
 		{ID: "a", Ok: true},

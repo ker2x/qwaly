@@ -24,7 +24,7 @@ type Item struct {
 	Subject   string `json:"subject,omitempty"`
 
 	// qa and tokenizer: accepted answers and how to match them
-	// ("number", "word", "list", "date", "binary", "exact").
+	// ("number", "word", "list", "date", "binary").
 	Accept []string `json:"accept,omitempty"`
 	Mode   string   `json:"mode,omitempty"`
 

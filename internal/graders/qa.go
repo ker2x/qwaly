@@ -1,5 +1,5 @@
 // qa.go scores short-answer QA and tokenizer items in number, date, list,
-// word, binary, exact and substring modes.
+// word, binary and substring modes.
 
 package graders
 
@@ -164,14 +164,6 @@ func ScoreQa(accept []string, mode, reply string) bool {
 			}
 			return endsOn
 		}
-	case "exact":
-		got := LastInteger(text)
-		w := accept[0]
-		i := 0
-		for i < len(w)-1 && w[i] == '0' {
-			i++
-		}
-		return got != "" && got == w[i:]
 	default: // substring
 		lower := strings.ToLower(text)
 		for _, a := range accept {

@@ -80,21 +80,6 @@ func equalFoldASCII(a, b string) bool {
 	return true
 }
 
-// LastInteger returns the last run of digits with leading zeros dropped (only when
-// another digit follows, so "0" stays "0"), or "" when there is none.
-func LastInteger(text string) string {
-	m := digitsRe.FindAllString(text, -1)
-	if len(m) == 0 {
-		return ""
-	}
-	s := m[len(m)-1]
-	i := 0
-	for i < len(s)-1 && s[i] == '0' {
-		i++
-	}
-	return s[i:]
-}
-
 // NumbersIn lists the numbers in a reply in order. A comma group counts as thousands only
 // when it is exactly three digits, a leading minus counts as a sign only when it is not
 // the dash inside something like a date, and "1, 2, 3" is three numbers.

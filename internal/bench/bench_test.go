@@ -1,0 +1,280 @@
+// bench_test.go tests the worker pool (continuous, not batched), retest
+// filtering, the default prompt-cache policy and summary throughput fields.
+
+package bench
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"qwaly/internal/suite"
+)
+
+// TestWorkerPoolIsContinuous proves the worker pool does not wait for a whole
+// batch before sending the next requests: item 0 is made slow (1.2 s) while the
+// rest are fast (0.1 s). If the pool were batched (wave of width, wait for all,
+// next wave), only the other 3 items of item 0's wave could finish before item 0.
+// A continuous pool lets the other workers finish all remaining fast items while
+// item 0 is still running.
+func TestWorkerPoolIsContinuous(t *testing.T) {
+	const width = 4
+	const n = 12
+	var mu sync.Mutex
+	type ev struct{ start, end time.Time }
+	events := make([]ev, n)
+	inFlight, maxInFlight := 0, 0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		var idx int
+		fmt.Sscanf(body.Messages[0].Content, "q%d", &idx)
+
+		mu.Lock()
+		events[idx].start = time.Now()
+		inFlight++
+		if inFlight > maxInFlight {
+			maxInFlight = inFlight
+		}
+		mu.Unlock()
+
+		if idx == 0 {
+			time.Sleep(1200 * time.Millisecond)
+		} else {
+			time.Sleep(100 * time.Millisecond)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk := fmt.Sprintf(`{"choices":[{"delta":{"content":"%d"},"finish_reason":"stop"}]}`, idx)
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+
+		mu.Lock()
+		events[idx].end = time.Now()
+		inFlight--
+		mu.Unlock()
+	}))
+	defer srv.Close()
+
+	var items []suite.Item
+	for i := 0; i < n; i++ {
+		items = append(items, suite.Item{
+			ID: fmt.Sprintf("qa-%02d", i), Category: "qa",
+			Prompt: fmt.Sprintf("q%d", i), Accept: []string{fmt.Sprintf("%d", i)},
+			Mode: "number", MaxTokens: 16,
+		})
+	}
+	rec := Run(context.Background(), Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: width},
+		items, NopReporter{})
+	if rec.Status != "completed" || len(rec.Rows) != n {
+		t.Fatalf("run status=%s rows=%d", rec.Status, len(rec.Rows))
+	}
+	if maxInFlight != width {
+		t.Errorf("max requests in flight = %d, want %d", maxInFlight, width)
+	}
+	fastDoneWhileSlow := 0
+	for i := 1; i < n; i++ {
+		if events[i].end.Before(events[0].end) {
+			fastDoneWhileSlow++
+		}
+	}
+	t.Logf("max in flight=%d; %d of %d fast items finished while the slow first item was still running",
+		maxInFlight, fastDoneWhileSlow, n-1)
+	// A batched pool would allow at most the 3 other items of the first wave (4 workers).
+	if fastDoneWhileSlow < n-width {
+		t.Errorf("pool appears batched: only %d fast items finished before the slow item ended", fastDoneWhileSlow)
+	}
+}
+
+func TestFailedIDsAndFilter(t *testing.T) {
+	rec := &Record{Rows: []Row{
+		{ID: "a", Ok: true},
+		{ID: "b", Ok: false},
+		{ID: "c", Ok: false, Error: "HTTP 500"},
+		{ID: "d", Ok: true},
+		{ID: "e", Ok: false, FinishReason: "length"},
+		{ID: "f", Ok: false, Error: "HTTP 500", FinishReason: "length"},
+	}}
+	ids := FailedIDs(rec)
+	if len(ids) != 3 || ids[0] != "b" || ids[1] != "c" || ids[2] != "f" {
+		t.Fatalf("FailedIDs = %v", ids)
+	}
+	items := []suite.Item{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}
+	got := FilterByIDs(items, ids)
+	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "c" {
+		t.Fatalf("FilterByIDs = %v", got)
+	}
+}
+
+// TestRunSendsNoStorePolicyByDefault checks the benchmark's request body carries
+// prompt_cache_policy "no_store" unless AllowPromptCache is set.
+func TestRunSendsNoStorePolicyByDefault(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		var got map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/chat/completions") {
+				_ = json.NewDecoder(r.Body).Decode(&got)
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		items := []suite.Item{{ID: "qa-01", Category: "qa", Prompt: "q", Accept: []string{"1"}, Mode: "number", MaxTokens: 16}}
+		Run(context.Background(), Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: 1, AllowPromptCache: allow}, items, NopReporter{})
+		srv.Close()
+		v, has := got["prompt_cache_policy"]
+		if !allow && v != "no_store" {
+			t.Errorf("default run: prompt_cache_policy=%v", v)
+		}
+		if allow && has {
+			t.Errorf("AllowPromptCache: prompt_cache_policy should be absent, got %v", v)
+		}
+	}
+}
+
+// TestSummaryHasCategoryRates checks the per-category duration and average
+// pp/tg tokens-per-second land in the run summary.
+func TestSummaryHasCategoryRates(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			time.Sleep(30 * time.Millisecond)
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50}}\n\ndata: [DONE]\n\n"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	var items []suite.Item
+	for i := 0; i < 2; i++ {
+		items = append(items, suite.Item{ID: fmt.Sprintf("qa-%d", i), Category: "qa", Prompt: "q", Accept: []string{"1"}, Mode: "number", MaxTokens: 16})
+	}
+	rec := Run(context.Background(), Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: 1}, items, nil)
+	s := rec.Summary["qa"]
+	if s.DurationMs <= 0 || s.PromptTokens != 200 || s.CompletionTokens != 100 {
+		t.Fatalf("summary totals: %+v", s)
+	}
+	if s.AvgPPTps <= 0 || s.AvgTGTps <= 0 {
+		t.Errorf("expected positive avg rates: %+v", s)
+	}
+}
+
+// TestZeroPromptUsageNotEstimated: when the server reports usage with zero prompt
+// tokens, the measured value must not be replaced by a byte-length estimate.
+func TestZeroPromptUsageNotEstimated(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0}}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	items := []suite.Item{{ID: "qa-01", Category: "qa", Prompt: strings.Repeat("x", 400), Accept: []string{"1"}, Mode: "number", MaxTokens: 16}}
+	rec := Run(context.Background(), Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: 1}, items, NopReporter{})
+	if len(rec.Rows) != 1 {
+		t.Fatalf("rows = %d", len(rec.Rows))
+	}
+	r := rec.Rows[0]
+	if !r.UsageSeen || r.PromptTokens != 0 {
+		t.Errorf("measured zero prompt tokens should be kept: usageSeen=%v promptTokens=%d", r.UsageSeen, r.PromptTokens)
+	}
+}
+
+// TestCancellationWithConcurrencyDoesNotTripStreak: cancelling a run with many
+// workers in flight must not record a fatal "8 failed requests in a row" error.
+func TestCancellationWithConcurrencyDoesNotTripStreak(t *testing.T) {
+	const width = 8
+	started := make(chan struct{}, width)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	var items []suite.Item
+	for i := 0; i < 32; i++ {
+		items = append(items, suite.Item{
+			ID: fmt.Sprintf("qa-%02d", i), Category: "qa", Prompt: "q",
+			Accept: []string{"1"}, Mode: "number", MaxTokens: 16,
+		})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan *Record, 1)
+	go func() {
+		done <- Run(ctx, Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: width}, items, NopReporter{})
+	}()
+	for i := 0; i < width; i++ {
+		select {
+		case <-started:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for requests to start")
+		}
+	}
+	cancel()
+	var rec *Record
+	select {
+	case rec = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return after cancellation")
+	}
+	if rec.Status != "cancelled" {
+		t.Errorf("status = %q, want cancelled", rec.Status)
+	}
+	if rec.Error != "" {
+		t.Errorf("cancelled run recorded fatal error: %q", rec.Error)
+	}
+}
+
+func TestSaveUniqueFilenamesAndAtomicTemp(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	rec1 := &Record{BenchID: "aaaa-1111", StartedAt: at, Model: "model-x"}
+	rec2 := &Record{BenchID: "bbbb-2222", StartedAt: at, Model: "model-x"}
+	p1, err := Save(rec1, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := Save(rec2, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1 == p2 {
+		t.Fatalf("same-second runs overwrote each other: %s", p1)
+	}
+	for _, p := range []string{p1, p2} {
+		if _, err := LoadRecord(p); err != nil {
+			t.Errorf("cannot load %s: %v", p, err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Errorf("expected exactly 2 files in out dir, got %d", len(entries))
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			t.Errorf("leftover temp file: %s", e.Name())
+		}
+	}
+}

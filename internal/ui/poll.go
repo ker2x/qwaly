@@ -1,0 +1,82 @@
+// poll.go polls the server's /metrics every 5 seconds and feeds aggregate
+// prompt and generation tokens-per-second into the pacman reporter.
+
+package ui
+
+import (
+	"context"
+	"math"
+	"time"
+
+	"qwaly/internal/client"
+)
+
+const (
+	metricPPPrompt = "llamacpp:prompt_tokens_total"
+	metricTGPred   = "llamacpp:tokens_predicted_total"
+)
+
+// StartMetricsPoller polls the server's /metrics every 5 seconds and feeds live
+// throughput into the pacman line: pp = prompt tokens processed per wall second,
+// tg = tokens generated per wall second — the aggregate the whole server is doing
+// across all active slots over the interval. If the endpoint is missing (or does
+// not expose the expected counters) the reporter keeps its own local estimate.
+func StartMetricsPoller(ctx context.Context, baseURL, apiKey string, rep *PacReporter) {
+	startMetricsPoller(ctx, baseURL, apiKey, rep, 5*time.Second)
+}
+
+func startMetricsPoller(ctx context.Context, baseURL, apiKey string, rep *PacReporter, interval time.Duration) <-chan struct{} {
+	cli := client.New(baseURL, apiKey)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		var prev map[string]float64
+		var prevAt time.Time
+		var ppAvg, tgAvg float64
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				m, err := cli.Metrics(ctx)
+				if err != nil {
+					continue
+				}
+				if prev == nil {
+					prev, prevAt = m, now
+					continue
+				}
+				dt := now.Sub(prevAt).Seconds()
+				prevAt = now
+				if dt <= 0 {
+					continue
+				}
+				ppNow, ppNowOK := m[metricPPPrompt]
+				tgNow, tgNowOK := m[metricTGPred]
+				ppPrev, ppPrevOK := prev[metricPPPrompt]
+				tgPrev, tgPrevOK := prev[metricTGPred]
+				prev = m
+				if !ppNowOK || !ppPrevOK || !tgNowOK || !tgPrevOK {
+					continue
+				}
+				if math.IsNaN(ppNow) || math.IsInf(ppNow, 0) ||
+					math.IsNaN(tgNow) || math.IsInf(tgNow, 0) ||
+					math.IsNaN(ppPrev) || math.IsInf(ppPrev, 0) ||
+					math.IsNaN(tgPrev) || math.IsInf(tgPrev, 0) {
+					continue
+				}
+				dPP := ppNow - ppPrev
+				dTG := tgNow - tgPrev
+				if dPP < 0 || dTG < 0 {
+					continue
+				}
+				ppAvg = 0.5*ppAvg + 0.5*(dPP/dt)
+				tgAvg = 0.5*tgAvg + 0.5*(dTG/dt)
+				rep.SetServerRates(ppAvg, tgAvg)
+			}
+		}
+	}()
+	return done
+}

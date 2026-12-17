@@ -1,0 +1,307 @@
+// Package client is a minimal streaming client for OpenAI-compatible chat servers.
+//
+// client.go implements the streaming chat-completions request (with the
+// thinking-control fallback ladder), SSE parsing, usage accounting and the
+// /models probe.
+package client
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// StreamResult is the outcome of one streamed chat completion.
+type StreamResult struct {
+	Answer           string
+	Reasoning        string
+	FinishReason     string
+	Model            string
+	CompletionTokens int
+	PromptTokens     int
+	UsageSeen        bool
+	TTFTMs           int64 // time to first content token, -1 when nothing streamed
+	Error            string
+	Attempts         int // requests sent: 1 normally, more after an HTTP 400 thinking-flag retry
+}
+
+// ChatRequest is one chat completion ask.
+type ChatRequest struct {
+	Model     string
+	Prompt    string
+	MaxTokens int
+	Seed      int
+	Thinking  bool
+	// NoStorePromptCache sends prompt_cache_policy "no_store": the server may read its
+	// prompt cache but stores nothing, so a benchmark starting from a fresh process
+	// stays cold and every run reproduces the same output.
+	NoStorePromptCache bool
+}
+
+type chatBody struct {
+	Model         string          `json:"model"`
+	Messages      []chatMessage   `json:"messages"`
+	MaxTokens     int             `json:"max_tokens"`
+	Temperature   float64         `json:"temperature"`
+	TopP          float64         `json:"top_p"`
+	Seed          int             `json:"seed"`
+	Stream        bool            `json:"stream"`
+	StreamOptions map[string]bool `json:"stream_options"`
+	// ChatTemplateKwargs carries the thinking control — the portable
+	// "enable_thinking" key most chat templates honour.
+	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
+	// EnableThinking is the top-level fallback used with servers that reject
+	// chat_template_kwargs.
+	EnableThinking *bool `json:"enable_thinking,omitempty"`
+	// PromptCachePolicy "no_store" keeps repeat benchmark runs cold.
+	PromptCachePolicy string `json:"prompt_cache_policy,omitempty"`
+}
+
+type chatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type chunk struct {
+	Model   string `json:"model"`
+	Choices []struct {
+		Delta struct {
+			Content          *string `json:"content"`
+			ReasoningContent *string `json:"reasoning_content"`
+		} `json:"delta"`
+		FinishReason *string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// Client talks to one OpenAI-compatible server.
+type Client struct {
+	BaseURL string // e.g. http://127.0.0.1:8731/v1
+	APIKey  string
+	HTTP    *http.Client
+}
+
+func New(baseURL, apiKey string) *Client {
+	return &Client{
+		BaseURL: strings.TrimRight(baseURL, "/"),
+		APIKey:  apiKey,
+		HTTP: &http.Client{
+			Transport: &http.Transport{
+				// Bench runs can have dozens of workers per host; keep their
+				// connections alive instead of re-dialing on every request.
+				MaxIdleConnsPerHost: 256,
+				TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
+			},
+			// No client-wide timeout: each request carries its own context deadline.
+		},
+	}
+}
+
+type thinkVariant int
+
+const (
+	thinkMinimal  thinkVariant = iota // chat_template_kwargs: {enable_thinking: bool}
+	thinkTopLevel                     // top-level enable_thinking: false only (thinking-off servers)
+	thinkStripped                     // no thinking fields at all
+)
+
+// isThinkingFlagRejection reports whether a failed request is an HTTP 400 about
+// the thinking control fields. Only that 400 is worth retrying with another
+// payload shape; any other 400 (bad model, context too long) fails immediately.
+func isThinkingFlagRejection(errText string) bool {
+	if !strings.HasPrefix(errText, "HTTP 400") {
+		return false
+	}
+	low := strings.ToLower(errText)
+	return strings.Contains(low, "chat_template_kwargs") ||
+		strings.Contains(low, "enable_thinking") ||
+		strings.Contains(low, "thinking")
+}
+
+// ChatStream sends one streaming chat completion and assembles the reply.
+// Token counts come from the final usage chunk when the server sends
+// stream_options.include_usage; otherwise they fall back to chunk counting.
+//
+// Thinking control starts from the portable form: chat_template_kwargs:
+// {enable_thinking: <bool>}. If the server rejects the thinking fields with
+// HTTP 400 the request retries:
+//   - thinking on: once with the flags stripped (no thinking fields);
+//   - thinking off: once with top-level enable_thinking: false, then stripped.
+func (c *Client) ChatStream(ctx context.Context, req ChatRequest) StreamResult {
+	res := c.chatStreamOnce(ctx, req, thinkMinimal)
+	res.Attempts = 1
+	if !isThinkingFlagRejection(res.Error) {
+		return res
+	}
+	if req.Thinking {
+		retry := c.chatStreamOnce(ctx, req, thinkStripped)
+		retry.Attempts = 2
+		return retry
+	}
+	retry := c.chatStreamOnce(ctx, req, thinkTopLevel)
+	retry.Attempts = 2
+	if !isThinkingFlagRejection(retry.Error) {
+		return retry
+	}
+	stripped := c.chatStreamOnce(ctx, req, thinkStripped)
+	stripped.Attempts = 3
+	return stripped
+}
+
+func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant thinkVariant) StreamResult {
+	res := StreamResult{TTFTMs: -1}
+	body := chatBody{
+		Model:         req.Model,
+		Messages:      []chatMessage{{Role: "user", Content: req.Prompt}},
+		MaxTokens:     req.MaxTokens,
+		Temperature:   0,
+		TopP:          1,
+		Seed:          req.Seed,
+		Stream:        true,
+		StreamOptions: map[string]bool{"include_usage": true},
+	}
+	if req.NoStorePromptCache {
+		body.PromptCachePolicy = "no_store"
+	}
+	switch variant {
+	case thinkMinimal:
+		body.ChatTemplateKwargs = map[string]any{"enable_thinking": req.Thinking}
+	case thinkTopLevel:
+		f := false
+		body.EnableThinking = &f
+	case thinkStripped:
+		// no thinking fields at all
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "text/event-stream")
+	if c.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
+	t0 := time.Now()
+	httpRes, err := c.HTTP.Do(httpReq)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	defer httpRes.Body.Close()
+	if httpRes.StatusCode != 200 {
+		b, _ := io.ReadAll(io.LimitReader(httpRes.Body, 2000))
+		res.Error = fmt.Sprintf("HTTP %d: %s", httpRes.StatusCode, strings.TrimSpace(string(b)))
+		return res
+	}
+
+	sc := bufio.NewScanner(httpRes.Body)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	sawChunk := false
+	deltaChunks := 0
+	sawDone := false
+	for sc.Scan() {
+		line := sc.Text()
+		if line == "" || !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "[DONE]" {
+			sawDone = true
+			break
+		}
+		var ch chunk
+		if err := json.Unmarshal([]byte(data), &ch); err != nil {
+			continue
+		}
+		sawChunk = true
+		if ch.Model != "" {
+			res.Model = ch.Model
+		}
+		if ch.Usage != nil {
+			res.UsageSeen = true
+			res.PromptTokens = ch.Usage.PromptTokens
+			res.CompletionTokens = ch.Usage.CompletionTokens
+		}
+		if ch.Error != nil && ch.Error.Message != "" && res.Error == "" {
+			res.Error = "stream error: " + ch.Error.Message
+		}
+		for _, choice := range ch.Choices {
+			if choice.Delta.Content != nil && *choice.Delta.Content != "" {
+				if res.Answer == "" {
+					res.TTFTMs = time.Since(t0).Milliseconds()
+				}
+				res.Answer += *choice.Delta.Content
+				deltaChunks++
+			}
+			if choice.Delta.ReasoningContent != nil && *choice.Delta.ReasoningContent != "" {
+				res.Reasoning += *choice.Delta.ReasoningContent
+				deltaChunks++
+			}
+			if choice.FinishReason != nil && *choice.FinishReason != "" {
+				res.FinishReason = *choice.FinishReason
+			}
+		}
+	}
+	if sawDone {
+		// Drain the rest of the response body so the HTTP transport can reuse the
+		// connection for the next request (closing an unread body forces a new dial).
+		_, _ = io.Copy(io.Discard, io.LimitReader(httpRes.Body, 64<<10))
+	}
+	if err := sc.Err(); err != nil && res.Error == "" {
+		res.Error = err.Error()
+	}
+	if res.Error == "" && !res.UsageSeen && !sawChunk {
+		res.Error = "stream produced no chunks"
+	}
+	if !res.UsageSeen {
+		res.CompletionTokens = deltaChunks
+	}
+	return res
+}
+
+// ModelsProbe lists served models. Best-effort: returns an empty list on any failure.
+func (c *Client) ModelsProbe(ctx context.Context) []map[string]any {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/models", nil)
+	if err != nil {
+		return nil
+	}
+	if c.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil
+	}
+	var doc struct {
+		Data []map[string]any `json:"data"`
+	}
+	if json.NewDecoder(res.Body).Decode(&doc) != nil {
+		return nil
+	}
+	return doc.Data
+}

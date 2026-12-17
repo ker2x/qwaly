@@ -6,9 +6,11 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"strings"
 	"testing"
 )
 
@@ -239,6 +241,57 @@ func TestStreamDrainsAfterDoneForKeepAlive(t *testing.T) {
 	if !reused {
 		t.Error("HTTP connection was not reused after [DONE]; response body was not drained")
 	}
+}
+
+func TestModelsProbeErrorsAndEmptyList(t *testing.T) {
+	t.Run("non-200", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("bad gateway upstream"))
+		}))
+		defer srv.Close()
+		models, err := New(srv.URL+"/v1", "").ModelsProbe(context.Background())
+		var httpErr *ModelsHTTPError
+		if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusBadGateway ||
+			!strings.Contains(httpErr.Body, "bad gateway upstream") {
+			t.Fatalf("models=%v err=%v, want *ModelsHTTPError with status 502 and body", models, err)
+		}
+		if !strings.Contains(err.Error(), "HTTP 502") || !strings.Contains(err.Error(), "bad gateway upstream") {
+			t.Fatalf("error text = %q", err.Error())
+		}
+	})
+	t.Run("malformed JSON", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("not json"))
+		}))
+		defer srv.Close()
+		_, err := New(srv.URL+"/v1", "").ModelsProbe(context.Background())
+		var decodeErr *ModelsDecodeError
+		if !errors.As(err, &decodeErr) {
+			t.Fatalf("malformed /models JSON error = %v, want *ModelsDecodeError", err)
+		}
+	})
+	t.Run("transport failure", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		url := srv.URL
+		srv.Close()
+		if _, err := New(url+"/v1", "").ModelsProbe(context.Background()); err == nil {
+			t.Fatal("closed server should return a transport error")
+		}
+	})
+	t.Run("reachable with empty list", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		}))
+		defer srv.Close()
+		models, err := New(srv.URL+"/v1", "").ModelsProbe(context.Background())
+		if err != nil {
+			t.Fatalf("empty data should not be an error: %v", err)
+		}
+		if len(models) != 0 {
+			t.Fatalf("models = %v, want empty", models)
+		}
+	})
 }
 
 func TestStreamWithOnlyDoneIsAnError(t *testing.T) {

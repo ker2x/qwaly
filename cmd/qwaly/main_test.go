@@ -4,11 +4,13 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"strings"
 	"testing"
 
 	"qwaly/internal/bench"
+	"qwaly/internal/client"
 	"qwaly/internal/suite"
 )
 
@@ -25,6 +27,26 @@ func TestUsageListsAllCategories(t *testing.T) {
 	}
 	if !strings.Contains(out, `"all"`) {
 		t.Errorf("usage should mention --categories all:\n%s", out)
+	}
+}
+
+func TestModelsProbeErrorMessages(t *testing.T) {
+	base := "http://host:8731/v1"
+	transport := modelsProbeErrorMessage(base, errors.New("dial tcp: connection refused"))
+	if !strings.HasPrefix(transport, "cannot reach "+base+"/models: ") {
+		t.Errorf("transport message = %q", transport)
+	}
+	httpMsg := modelsProbeErrorMessage(base, &client.ModelsHTTPError{StatusCode: 404, Body: `{"error":"Not Found"}`})
+	if !strings.HasPrefix(httpMsg, "server at "+base+"/models returned HTTP 404: ") ||
+		!strings.Contains(httpMsg, "ending in /v1") {
+		t.Errorf("HTTP message = %q", httpMsg)
+	}
+	if strings.HasPrefix(httpMsg, "cannot reach") {
+		t.Errorf("HTTP error must not claim the server is unreachable: %q", httpMsg)
+	}
+	decode := modelsProbeErrorMessage(base, &client.ModelsDecodeError{Err: errors.New("invalid character")})
+	if !strings.HasPrefix(decode, "invalid response from "+base+"/models: ") {
+		t.Errorf("decode message = %q", decode)
 	}
 }
 

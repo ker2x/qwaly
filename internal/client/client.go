@@ -11,9 +11,11 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -278,30 +280,61 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 	return res
 }
 
-// ModelsProbe lists served models. Best-effort: returns an empty list on any failure.
-func (c *Client) ModelsProbe(ctx context.Context) []map[string]any {
+// ModelsHTTPError is returned when /models responds with a non-200 HTTP status.
+type ModelsHTTPError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *ModelsHTTPError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("HTTP %d: %s", e.StatusCode, e.Body)
+	}
+	return fmt.Sprintf("HTTP %d", e.StatusCode)
+}
+
+// ModelsDecodeError is returned when /models answers with an unreadable body.
+type ModelsDecodeError struct {
+	Err error
+}
+
+func (e *ModelsDecodeError) Error() string { return "decoding /models response: " + e.Err.Error() }
+func (e *ModelsDecodeError) Unwrap() error { return e.Err }
+
+// ModelsProbe lists served models. A transport, status or decoding failure is
+// returned so callers can distinguish an unreachable endpoint from a reachable
+// one that simply served no models.
+func (c *Client) ModelsProbe(ctx context.Context) ([]map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/models", nil)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	if c.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	}
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			return nil, uerr.Err
+		}
+		return nil, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return nil
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 2000))
+		return nil, &ModelsHTTPError{
+			StatusCode: res.StatusCode,
+			Body:       strings.TrimSpace(string(b)),
+		}
 	}
 	var doc struct {
 		Data []map[string]any `json:"data"`
 	}
-	if json.NewDecoder(res.Body).Decode(&doc) != nil {
-		return nil
+	if err := json.NewDecoder(res.Body).Decode(&doc); err != nil {
+		return nil, &ModelsDecodeError{Err: err}
 	}
-	return doc.Data
+	return doc.Data, nil
 }

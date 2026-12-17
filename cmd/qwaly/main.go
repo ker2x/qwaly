@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -178,9 +179,13 @@ func main() {
 	cli := client.New(url, apiKey)
 	chosen := model
 	if chosen == "" {
-		models := cli.ModelsProbe(ctx)
+		models, err := cli.ModelsProbe(ctx)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, modelsProbeErrorMessage(strings.TrimRight(url, "/"), err))
+			os.Exit(1)
+		}
 		if len(models) == 0 {
-			fmt.Fprintln(os.Stderr, "no model given and /models is unreachable; use --model")
+			fmt.Fprintln(os.Stderr, "no model given and /models returned no models; use --model")
 			os.Exit(1)
 		}
 		if id, ok := models[0]["id"].(string); ok && id != "" {
@@ -227,6 +232,25 @@ func main() {
 	if rec.Status == "failed" {
 		fmt.Fprintln(os.Stderr, "failure:", rec.Error)
 		os.Exit(1)
+	}
+}
+
+// modelsProbeErrorMessage formats a /models probe failure, distinguishing an
+// unreachable endpoint from an HTTP error or an unreadable response.
+func modelsProbeErrorMessage(baseURL string, err error) string {
+	var httpErr *client.ModelsHTTPError
+	var decodeErr *client.ModelsDecodeError
+	switch {
+	case errors.As(err, &httpErr):
+		msg := fmt.Sprintf("server at %s/models returned HTTP %d", baseURL, httpErr.StatusCode)
+		if httpErr.Body != "" {
+			msg += ": " + httpErr.Body
+		}
+		return msg + "\nhint: check that --url is the OpenAI-compatible base URL (usually ending in /v1)"
+	case errors.As(err, &decodeErr):
+		return fmt.Sprintf("invalid response from %s/models: %v", baseURL, decodeErr.Err)
+	default:
+		return fmt.Sprintf("cannot reach %s/models: %v", baseURL, err)
 	}
 }
 

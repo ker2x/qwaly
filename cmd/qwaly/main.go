@@ -41,6 +41,11 @@ func main() {
 	flag.Usage = usage(flag.CommandLine)
 	flag.Parse()
 
+	if err := validateModeFlags(*dryRun, *dumpSuite); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+
 	setFlags := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
 
@@ -233,6 +238,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "failure:", rec.Error)
 		os.Exit(1)
 	}
+}
+
+// validateModeFlags rejects mutually exclusive output modes.
+func validateModeFlags(dryRun bool, dumpSuite string) error {
+	if dryRun && dumpSuite != "" {
+		return fmt.Errorf("cannot combine --dry-run with --dump-suite")
+	}
+	return nil
 }
 
 // modelsProbeErrorMessage formats a /models probe failure, distinguishing an

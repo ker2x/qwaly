@@ -30,6 +30,24 @@ func TestUsageListsAllCategories(t *testing.T) {
 	}
 }
 
+func TestValidateModeFlagsRejectsDryRunWithDumpSuite(t *testing.T) {
+	if err := validateModeFlags(true, "/tmp/opencode/qwaly-suite.json"); err == nil {
+		t.Error("--dry-run with --dump-suite should be rejected")
+	}
+	for _, c := range []struct {
+		dryRun    bool
+		dumpSuite string
+	}{
+		{true, ""},
+		{false, "/tmp/opencode/qwaly-suite.json"},
+		{false, ""},
+	} {
+		if err := validateModeFlags(c.dryRun, c.dumpSuite); err != nil {
+			t.Errorf("validateModeFlags(%v, %q) = %v, want nil", c.dryRun, c.dumpSuite, err)
+		}
+	}
+}
+
 func TestModelsProbeErrorMessages(t *testing.T) {
 	base := "http://host:8731/v1"
 	transport := modelsProbeErrorMessage(base, errors.New("dial tcp: connection refused"))

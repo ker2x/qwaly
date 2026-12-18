@@ -575,43 +575,6 @@ func LoadRecord(path string) (*Record, error) {
 	return &rec, nil
 }
 
-// FailedIDs returns the ids of the rows that failed or errored in a saved run,
-// in row order and without duplicates. Truncated rows (hit max_tokens before an
-// answer) are left out: under the same deterministic budget they would truncate
-// again and only waste the timeout.
-func FailedIDs(rec *Record) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, r := range rec.Rows {
-		if r.Ok && r.Error == "" {
-			continue
-		}
-		if WhyUnscored(r) == "truncated" {
-			continue
-		}
-		if !seen[r.ID] {
-			seen[r.ID] = true
-			out = append(out, r.ID)
-		}
-	}
-	return out
-}
-
-// FilterByIDs keeps the items whose id is in ids, in their original order.
-func FilterByIDs(items []suite.Item, ids []string) []suite.Item {
-	want := map[string]bool{}
-	for _, id := range ids {
-		want[id] = true
-	}
-	var out []suite.Item
-	for _, it := range items {
-		if want[it.ID] {
-			out = append(out, it)
-		}
-	}
-	return out
-}
-
 // rowsOf snapshots the rows collected so far for one category.
 func (r *runner) rowsOf(category string) []Row {
 	r.rowsMu.Lock()

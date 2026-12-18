@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"qwaly/internal/bench"
 	"qwaly/internal/client"
 	"qwaly/internal/suite"
 )
@@ -96,31 +95,5 @@ func TestParseLongSizesRejectsEmptyAndDuplicates(t *testing.T) {
 	got, err := parseLongSizes("8192, 32768")
 	if err != nil || len(got) != 2 || got[0] != 8192 || got[1] != 32768 {
 		t.Errorf("parseLongSizes = %v err=%v", got, err)
-	}
-}
-
-func TestRetestInheritsPromptCacheAndWarnsOnVersionMismatch(t *testing.T) {
-	rec := &bench.Record{
-		AllowPromptCache: true,
-		SuiteVer:         bench.SuiteVersion,
-		ScoringVer:       bench.ScoringVersion,
-	}
-	if !resolveAllowPromptCache(false, false, rec) {
-		t.Error("retest without the flag should inherit AllowPromptCache")
-	}
-	if resolveAllowPromptCache(false, true, rec) {
-		t.Error("explicit --allow-prompt-cache=false should win")
-	}
-	if retestVersionWarning(rec) != "" {
-		t.Error("matching versions should not warn")
-	}
-	rec.SuiteVer = bench.SuiteVersion + 1
-	if retestVersionWarning(rec) == "" {
-		t.Error("suite version mismatch should warn")
-	}
-	rec.SuiteVer = bench.SuiteVersion
-	rec.ScoringVer = bench.ScoringVersion + 1
-	if retestVersionWarning(rec) == "" {
-		t.Error("scoring version mismatch should warn")
 	}
 }

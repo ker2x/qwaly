@@ -1,8 +1,8 @@
 // Command qwaly runs the LLM quality benchmark against an OpenAI-compatible
 // chat endpoint and saves the scored run as JSON.
 //
-// main.go parses flags, resolves the run configuration (including --retest),
-// prints the final summary table and wires the progress reporter.
+// main.go parses flags, resolves the run configuration, prints the final summary
+// table and wires the progress reporter.
 package main
 
 import (
@@ -35,7 +35,6 @@ func main() {
 	outDir := flag.String("out", "runs", "directory for run JSON files")
 	dryRun := flag.Bool("dry-run", false, "generate the suite and print a composition report, no requests")
 	dumpSuite := flag.String("dump-suite", "", "write the generated suite as JSON to this file and exit")
-	retest := flag.String("retest", "", "re-run only the failed/errored items of a saved run file")
 	allowCache := flag.Bool("allow-prompt-cache", false, "let the server store prompts in its prompt cache (default: send prompt_cache_policy=no_store so every run is cold and reproducible)")
 	plain := flag.Bool("plain", false, "plain one-line-per-item output instead of the live pacman progress bar (also automatic when stderr is not a terminal)")
 	flag.Usage = usage(flag.CommandLine)
@@ -56,79 +55,19 @@ func main() {
 
 	url, model := *urlFlag, *modelFlag
 	allowCacheVal := *allowCache
-	var (
-		categories []string
-		sizes      []int
-		count      int
-		width      int
-		failedIDs  []string
-	)
-	if *retest != "" {
-		rec, err := bench.LoadRecord(*retest)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "cannot read saved run:", err)
-			os.Exit(1)
-		}
-		if w := retestVersionWarning(rec); w != "" {
-			fmt.Fprintf(os.Stderr, "warning: saved run %s %s\n", *retest, w)
-		}
-		if !setFlags["url"] {
-			url = rec.URL
-		}
-		if !setFlags["model"] {
-			model = rec.Model
-		}
-		allowCacheVal = resolveAllowPromptCache(*allowCache, setFlags["allow-prompt-cache"], rec)
-		categories = rec.Categories
-		if setFlags["categories"] {
-			categories, err = parseCategories(*catsFlag)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
-			}
-		}
-		if err := validateCategories(categories); err != nil {
-			fmt.Fprintln(os.Stderr, "invalid saved run categories:", err)
-			os.Exit(2)
-		}
-		if !setFlags["long-sizes"] && len(rec.LongSizes) > 0 {
-			sizes = rec.LongSizes
-			if err := validateLongSizes(sizes); err != nil {
-				fmt.Fprintln(os.Stderr, "invalid saved run long sizes:", err)
-				os.Exit(2)
-			}
-		} else if sizes, err = parseLongSizes(*longSizesFlag); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		if !setFlags["long-items"] && rec.LongItems > 0 {
-			count = rec.LongItems
-		} else {
-			count = clampLongItems(*longItemsFlag)
-		}
-		if !setFlags["concurrency"] && rec.Concurrency > 0 {
-			width = rec.Concurrency
-		} else {
-			width = *concurrencyFlag
-		}
-		failedIDs = bench.FailedIDs(rec)
-		if len(failedIDs) == 0 {
-			fmt.Println("no failed or errored items in", *retest)
-			return
-		}
-	} else {
-		var err error
-		if categories, err = parseCategories(*catsFlag); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		if sizes, err = parseLongSizes(*longSizesFlag); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		count = clampLongItems(*longItemsFlag)
-		width = *concurrencyFlag
+
+	categories, err := parseCategories(*catsFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
 	}
+	sizes, err := parseLongSizes(*longSizesFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	count := clampLongItems(*longItemsFlag)
+	width := *concurrencyFlag
 	if width < 1 {
 		width = 1
 	}
@@ -137,14 +76,6 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "suite generation failed:", err)
 		os.Exit(1)
-	}
-
-	if *retest != "" {
-		items = bench.FilterByIDs(items, failedIDs)
-		if len(items) == 0 {
-			fmt.Println("none of the failed items belong to the selected categories")
-			return
-		}
 	}
 
 	if *dumpSuite != "" {
@@ -206,9 +137,6 @@ func main() {
 	pollCtx, stopPoll := context.WithCancel(ctx)
 	if pac, ok := rep.(*ui.PacReporter); ok {
 		ui.StartMetricsPoller(pollCtx, url, apiKey, pac)
-	}
-	if *retest != "" {
-		rep.Message(fmt.Sprintf("qwaly retest — %d failed items from %s", len(items), *retest))
 	}
 	rep.Message(fmt.Sprintf("qwaly bench — %d items against %s (%s)", len(items), chosen, url))
 
@@ -309,25 +237,6 @@ func parseCategories(s string) ([]string, error) {
 	return out, nil
 }
 
-// retestVersionWarning returns a warning when a saved record was produced by a
-// different suite or scoring version, or "" when the versions match.
-func retestVersionWarning(rec *bench.Record) string {
-	if rec.SuiteVer == bench.SuiteVersion && rec.ScoringVer == bench.ScoringVersion {
-		return ""
-	}
-	return fmt.Sprintf("uses suite version %d and scoring version %d; current qwaly uses suite version %d and scoring version %d",
-		rec.SuiteVer, rec.ScoringVer, bench.SuiteVersion, bench.ScoringVersion)
-}
-
-// resolveAllowPromptCache inherits the saved run's setting on --retest unless the
-// flag was passed explicitly.
-func resolveAllowPromptCache(flagValue, flagSet bool, rec *bench.Record) bool {
-	if !flagSet && rec != nil {
-		return rec.AllowPromptCache
-	}
-	return flagValue
-}
-
 func validateCategories(categories []string) error {
 	if len(categories) == 0 {
 		return fmt.Errorf("no categories selected (known: %s)", strings.Join(suite.Categories, ", "))
@@ -359,23 +268,6 @@ func parseLongSizes(s string) ([]int, error) {
 		sizes = append(sizes, n)
 	}
 	return sizes, nil
-}
-
-func validateLongSizes(sizes []int) error {
-	if len(sizes) == 0 {
-		return fmt.Errorf("no long sizes selected (valid: 8192, 16384, 32768, 65536, 131072, 262144)")
-	}
-	seen := map[int]bool{}
-	for _, n := range sizes {
-		if !suite.ValidLongSize(n) {
-			return fmt.Errorf("invalid long size %d (valid: 8192, 16384, 32768, 65536, 131072, 262144)", n)
-		}
-		if seen[n] {
-			return fmt.Errorf("duplicate long size %d", n)
-		}
-		seen[n] = true
-	}
-	return nil
 }
 
 func clampLongItems(n int) int {

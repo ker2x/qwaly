@@ -19,4 +19,5 @@ All notable changes to qwaly are documented here.
 
 ### Removed
 
+- Removed the `--retest` workflow, including saved-run filtering and retest-specific configuration inheritance.
 - Dead `"exact"` QA grader mode and the unused `LastInteger` helper ([#25](https://github.com/ker2x/qwaly/issues/25), [`ebcbdb9`](https://github.com/ker2x/qwaly/commit/ebcbdb9)).

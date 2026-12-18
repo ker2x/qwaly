@@ -66,11 +66,6 @@ Flags:
   65536, 131072, 262144
 - `--long-items N` — items per long size, 1–5 (default 3; each puts its needles at a
   different depth)
-- `--retest FILE` — re-run only the failed or errored items of a saved run file; model,
-  URL, concurrency and long settings are taken from that run unless overridden.
-  Items that never ran are not retried, including the remaining items of a category
-  interrupted partway through; use a new run or `--categories` for those. A saved
-  record lists only the categories that actually ran.
 - `--out DIR` — directory for run JSON files (default `./runs`)
 - `--api-key K` — bearer token if the endpoint requires one (or set `QWALY_API_KEY`;
   the flag wins)

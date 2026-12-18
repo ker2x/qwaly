@@ -1,5 +1,5 @@
-// bench_test.go tests the worker pool (continuous, not batched), retest
-// filtering, the default prompt-cache policy and summary throughput fields.
+// bench_test.go tests the worker pool (continuous, not batched), the default
+// prompt-cache policy and summary throughput fields.
 
 package bench
 
@@ -234,26 +234,6 @@ func TestRunClampsNonPositiveConcurrency(t *testing.T) {
 		if rec.Status != "completed" || len(rec.Rows) != len(items) {
 			t.Errorf("concurrency=%d: status=%s rows=%d, want completed and %d rows", width, rec.Status, len(rec.Rows), len(items))
 		}
-	}
-}
-
-func TestFailedIDsAndFilter(t *testing.T) {
-	rec := &Record{Rows: []Row{
-		{ID: "a", Ok: true},
-		{ID: "b", Ok: false},
-		{ID: "c", Ok: false, Error: "HTTP 500"},
-		{ID: "d", Ok: true},
-		{ID: "e", Ok: false, FinishReason: "length"},
-		{ID: "f", Ok: false, Error: "HTTP 500", FinishReason: "length"},
-	}}
-	ids := FailedIDs(rec)
-	if len(ids) != 3 || ids[0] != "b" || ids[1] != "c" || ids[2] != "f" {
-		t.Fatalf("FailedIDs = %v", ids)
-	}
-	items := []suite.Item{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}
-	got := FilterByIDs(items, ids)
-	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "c" {
-		t.Fatalf("FilterByIDs = %v", got)
 	}
 }
 

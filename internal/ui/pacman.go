@@ -254,6 +254,20 @@ func (p *PacReporter) SetServerRates(ppTps, tgTps float64) {
 	}
 }
 
+// ClearServerRates drops the server-rate override so the local estimate from
+// finished items is displayed again.
+func (p *PacReporter) ClearServerRates() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.serverSet {
+		return
+	}
+	p.serverPP, p.serverTG, p.serverSet = 0, 0, false
+	if p.lineActive {
+		p.draw(true)
+	}
+}
+
 func (p *PacReporter) draw(force bool) {
 	now := time.Now()
 	if !force && now.Sub(p.lastDraw) < 100*time.Millisecond {

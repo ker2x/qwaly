@@ -53,6 +53,10 @@ func startMetricsPoller(ctx context.Context, baseURL, apiKey string, rep *PacRep
 		var prev map[string]float64
 		var prevAt time.Time
 		var ema rateEMA
+		clearRates := func() {
+			prev = nil
+			rep.ClearServerRates()
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -60,6 +64,7 @@ func startMetricsPoller(ctx context.Context, baseURL, apiKey string, rep *PacRep
 			case now := <-ticker.C:
 				m, err := cli.Metrics(ctx)
 				if err != nil {
+					clearRates()
 					continue
 				}
 				if prev == nil {
@@ -75,19 +80,22 @@ func startMetricsPoller(ctx context.Context, baseURL, apiKey string, rep *PacRep
 				tgNow, tgNowOK := m[metricTGPred]
 				ppPrev, ppPrevOK := prev[metricPPPrompt]
 				tgPrev, tgPrevOK := prev[metricTGPred]
-				prev = m
 				if !ppNowOK || !ppPrevOK || !tgNowOK || !tgPrevOK {
+					clearRates()
 					continue
 				}
+				prev = m
 				if math.IsNaN(ppNow) || math.IsInf(ppNow, 0) ||
 					math.IsNaN(tgNow) || math.IsInf(tgNow, 0) ||
 					math.IsNaN(ppPrev) || math.IsInf(ppPrev, 0) ||
 					math.IsNaN(tgPrev) || math.IsInf(tgPrev, 0) {
+					clearRates()
 					continue
 				}
 				dPP := ppNow - ppPrev
 				dTG := tgNow - tgPrev
 				if dPP < 0 || dTG < 0 {
+					clearRates()
 					continue
 				}
 				ppAvg, tgAvg := ema.update(dPP/dt, dTG/dt)

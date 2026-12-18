@@ -66,6 +66,54 @@ func TestMetricsPollerMissingKeysKeepsLocalRates(t *testing.T) {
 	}
 }
 
+func TestMetricsPollerClearsStaleRatesOnFailureAndMissingKeys(t *testing.T) {
+	var mode atomic.Int32 // 0 = valid, 1 = HTTP 500, 2 = missing keys
+	var n atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch mode.Load() {
+		case 1:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case 2:
+			_, _ = w.Write([]byte("other_metric 1\n"))
+		default:
+			v := n.Add(100)
+			fmt.Fprintf(w, "llamacpp:prompt_tokens_total %d\nllamacpp:tokens_predicted_total %d\n", 1000+v, v)
+		}
+	}))
+	defer srv.Close()
+	var buf bytes.Buffer
+	rep := &PacReporter{w: &buf, width: 100}
+	rep.CategoryStart("qa", "QA", 4, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := startMetricsPoller(ctx, srv.URL+"/v1", "", rep, 5*time.Millisecond)
+	serverSet := func() bool {
+		rep.mu.Lock()
+		defer rep.mu.Unlock()
+		return rep.serverSet
+	}
+	if !waitFor(t, 2*time.Second, serverSet) {
+		cancel()
+		<-done
+		t.Fatal("poller never set server rates")
+	}
+	for _, m := range []int32{1, 2} {
+		mode.Store(m)
+		if !waitFor(t, 2*time.Second, func() bool { return !serverSet() }) {
+			cancel()
+			<-done
+			t.Fatalf("mode %d: stale server rates were not cleared", m)
+		}
+		mode.Store(0)
+		if !waitFor(t, 2*time.Second, serverSet) {
+			cancel()
+			<-done
+			t.Fatalf("mode %d: poller did not recover after failure", m)
+		}
+	}
+	cancel()
+	<-done
+}
+
 func TestMetricsPollerUsesCountersIncludingLabelledSeries(t *testing.T) {
 	var n atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

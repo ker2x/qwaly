@@ -9,6 +9,14 @@ All notable changes to qwaly are documented here.
 - **CLI:** treat SIGINT during `/models` discovery as cancellation (exit 130) instead of reporting an unreachable-endpoint error ([#50](https://github.com/ker2x/qwaly/issues/50)).
 - **Client:** parse Prometheus samples with quoted label values containing spaces or escaped characters ([#52](https://github.com/ker2x/qwaly/issues/52)).
 - **Bench:** save the effective concurrency after clamping non-positive values, so run metadata matches execution ([#56](https://github.com/ker2x/qwaly/issues/56)).
+- **Bench:** stop the category loop on cancellation ([#16](https://github.com/ker2x/qwaly/issues/16), [`4080967`](https://github.com/ker2x/qwaly/commit/4080967)).
+- **Bench:** avoid a leading separator in empty grade details ([#28](https://github.com/ker2x/qwaly/issues/28), [`373ba43`](https://github.com/ker2x/qwaly/commit/373ba43)).
+- **UI:** clear stale server rates when `/metrics` fails ([#14](https://github.com/ker2x/qwaly/issues/14), [`b0a61c2`](https://github.com/ker2x/qwaly/commit/b0a61c2)).
+- **UI:** seed the metrics rate EMA from the first sample ([#27](https://github.com/ker2x/qwaly/issues/27), [`9b46aea`](https://github.com/ker2x/qwaly/commit/9b46aea)).
+- **Graders:** guard empty accepted-answer lists and nil expected values ([#24](https://github.com/ker2x/qwaly/issues/24), [`abc6c3f`](https://github.com/ker2x/qwaly/commit/abc6c3f)).
+- **Bench:** drop fatal-streak errors when a run is cancelled ([#29](https://github.com/ker2x/qwaly/issues/29), [`5280e3f`](https://github.com/ker2x/qwaly/commit/5280e3f)).
+- **Client:** tighten thinking-flag rejection detection and handle HTTP 422 ([#13](https://github.com/ker2x/qwaly/issues/13), [`9663554`](https://github.com/ker2x/qwaly/commit/9663554)).
+- **Client:** ignore metadata-only SSE chunks and empty usage objects ([#12](https://github.com/ker2x/qwaly/issues/12), [`51dd4de`](https://github.com/ker2x/qwaly/commit/51dd4de)).
 - **Bench:** clamp non-positive `Concurrency` to 1 inside `bench.Run`/`runCategory`, matching the CLI clamp ([#15](https://github.com/ker2x/qwaly/issues/15), [`5ccbe8f`](https://github.com/ker2x/qwaly/commit/5ccbe8f)).
 - **Client/CLI:** report real `/models` probe failures instead of swallowing them, distinguishing unreachable hosts, HTTP errors, and invalid response bodies ([#30](https://github.com/ker2x/qwaly/issues/30), [`8c45178`](https://github.com/ker2x/qwaly/commit/8c45178)).
 - **CLI:** reject combining `--dry-run` and `--dump-suite` with exit code 2 instead of silently ignoring `--dry-run` ([#20](https://github.com/ker2x/qwaly/issues/20), [`8edfc15`](https://github.com/ker2x/qwaly/commit/8edfc15)).

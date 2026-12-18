@@ -31,9 +31,10 @@ type StreamResult struct {
 	UsageSeen            bool  // server reported at least one usage token field
 	PromptTokensSeen     bool  // server reported prompt_tokens (including 0)
 	CompletionTokensSeen bool  // server reported completion_tokens (including 0)
+	HTTPStatus           int   // non-200 HTTP status of the request, 0 otherwise
 	TTFTMs               int64 // time to first content token, -1 when nothing streamed
 	Error                string
-	Attempts             int // requests sent: 1 normally, more after an HTTP 400 thinking-flag retry
+	Attempts             int // requests sent: 1 normally, more after a thinking-flag rejection retry
 }
 
 // ChatRequest is one chat completion ask.
@@ -122,17 +123,28 @@ const (
 	thinkStripped                     // no thinking fields at all
 )
 
-// isThinkingFlagRejection reports whether a failed request is an HTTP 400 about
-// the thinking control fields. Only that 400 is worth retrying with another
-// payload shape; any other 400 (bad model, context too long) fails immediately.
-func isThinkingFlagRejection(errText string) bool {
-	if !strings.HasPrefix(errText, "HTTP 400") {
+// isThinkingFlagRejection reports whether a failed request is an HTTP 400/422
+// rejection of the thinking control fields. Only that is worth retrying with
+// another payload shape; unrelated errors (bad model, context too long, thinking
+// budget exceeded) fail immediately.
+func isThinkingFlagRejection(res StreamResult) bool {
+	if res.HTTPStatus != 400 && res.HTTPStatus != 422 {
 		return false
 	}
-	low := strings.ToLower(errText)
-	return strings.Contains(low, "chat_template_kwargs") ||
+	low := strings.ToLower(res.Error)
+	hasField := strings.Contains(low, "chat_template_kwargs") ||
 		strings.Contains(low, "enable_thinking") ||
+		strings.Contains(low, "thinking_mode") ||
 		strings.Contains(low, "thinking")
+	if !hasField {
+		return false
+	}
+	for _, word := range []string{"unsupported", "unknown", "unrecognized", "unexpected", "not permitted", "not allowed", "extra"} {
+		if strings.Contains(low, word) {
+			return true
+		}
+	}
+	return false
 }
 
 // ChatStream sends one streaming chat completion and assembles the reply.
@@ -147,7 +159,7 @@ func isThinkingFlagRejection(errText string) bool {
 func (c *Client) ChatStream(ctx context.Context, req ChatRequest) StreamResult {
 	res := c.chatStreamOnce(ctx, req, thinkMinimal)
 	res.Attempts = 1
-	if !isThinkingFlagRejection(res.Error) {
+	if !isThinkingFlagRejection(res) {
 		return res
 	}
 	if req.Thinking {
@@ -157,7 +169,7 @@ func (c *Client) ChatStream(ctx context.Context, req ChatRequest) StreamResult {
 	}
 	retry := c.chatStreamOnce(ctx, req, thinkTopLevel)
 	retry.Attempts = 2
-	if !isThinkingFlagRejection(retry.Error) {
+	if !isThinkingFlagRejection(retry) {
 		return retry
 	}
 	stripped := c.chatStreamOnce(ctx, req, thinkStripped)
@@ -212,6 +224,7 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 	}
 	defer httpRes.Body.Close()
 	if httpRes.StatusCode != 200 {
+		res.HTTPStatus = httpRes.StatusCode
 		b, _ := io.ReadAll(io.LimitReader(httpRes.Body, 2000))
 		res.Error = fmt.Sprintf("HTTP %d: %s", httpRes.StatusCode, strings.TrimSpace(string(b)))
 		return res

@@ -380,6 +380,66 @@ func TestStreamWithOnlyDoneIsAnError(t *testing.T) {
 	}
 }
 
+func TestUnrelatedThinking400NotRetried(t *testing.T) {
+	var bodies int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bodies++
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"error":{"message":"max_tokens 99999 exceeds the thinking budget of this deployment"}}`))
+	}))
+	defer srv.Close()
+	for _, think := range []bool{true, false} {
+		bodies = 0
+		res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16, Seed: 1234, Thinking: think})
+		if res.Error == "" || res.Attempts != 1 || bodies != 1 {
+			t.Errorf("think=%v: error=%q attempts=%d requests=%d, want one attempt", think, res.Error, res.Attempts, bodies)
+		}
+	}
+}
+
+func TestThinkingRejection422FallsBack(t *testing.T) {
+	var bodies int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bodies++
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, hasCtk := body["chat_template_kwargs"]
+		_, hasTop := body["enable_thinking"]
+		if hasCtk || hasTop {
+			w.WriteHeader(422)
+			_, _ = w.Write([]byte(`{"detail":[{"type":"extra_forbidden","loc":["body","chat_template_kwargs"],"msg":"Extra inputs are not permitted"}]}`))
+			return
+		}
+		sseOK(w)
+	}))
+	defer srv.Close()
+	for _, think := range []bool{true, false} {
+		bodies = 0
+		res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16, Seed: 1234, Thinking: think})
+		wantAttempts := 2
+		if !think {
+			wantAttempts = 3
+		}
+		if res.Error != "" || res.Attempts != wantAttempts || bodies != wantAttempts {
+			t.Errorf("think=%v: error=%q attempts=%d requests=%d, want %d", think, res.Error, res.Attempts, bodies, wantAttempts)
+		}
+	}
+}
+
+func TestUnrelated422NotRetried(t *testing.T) {
+	var bodies int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bodies++
+		w.WriteHeader(422)
+		_, _ = w.Write([]byte(`{"detail":[{"type":"missing","loc":["body","messages"],"msg":"Field required"}]}`))
+	}))
+	defer srv.Close()
+	res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16, Seed: 1234})
+	if res.Error == "" || res.Attempts != 1 || bodies != 1 {
+		t.Errorf("error=%q attempts=%d requests=%d, want one attempt", res.Error, res.Attempts, bodies)
+	}
+}
+
 // TestNonThinking400NotRetried: an HTTP 400 unrelated to thinking flags (bad
 // model, context too long) must fail on the first attempt, not walk the ladder.
 func TestNonThinking400NotRetried(t *testing.T) {

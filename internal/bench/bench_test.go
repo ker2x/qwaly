@@ -100,6 +100,26 @@ func TestWorkerPoolIsContinuous(t *testing.T) {
 	}
 }
 
+func TestRunStatusDropsFatalWhenCancelled(t *testing.T) {
+	cases := []struct {
+		fatal    string
+		ctxErr   error
+		wantStat string
+		wantErr  string
+	}{
+		{"", nil, "completed", ""},
+		{"stopped after 8 failed requests", nil, "failed", "stopped after 8 failed requests"},
+		{"stopped after 8 failed requests", context.Canceled, "cancelled", ""},
+		{"", context.Canceled, "cancelled", ""},
+	}
+	for _, c := range cases {
+		status, errMsg := runStatus(c.fatal, c.ctxErr)
+		if status != c.wantStat || errMsg != c.wantErr {
+			t.Errorf("runStatus(%q, %v) = (%q, %q), want (%q, %q)", c.fatal, c.ctxErr, status, errMsg, c.wantStat, c.wantErr)
+		}
+	}
+}
+
 func TestSummarizeKeysOnlyScoredRows(t *testing.T) {
 	rows := []Row{
 		{Category: "long", Ok: true, LongCorrect: 16, LongTotal: 16},

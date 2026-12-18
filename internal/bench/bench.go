@@ -181,20 +181,14 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 		summary[name] = s
 	}
 	completed := time.Now()
-	status := "completed"
-	switch {
-	case fatal != "" && ctx.Err() == nil:
-		status = "failed"
-	case ctx.Err() != nil:
-		status = "cancelled"
-	}
+	status, recordError := runStatus(fatal, ctx.Err())
 	rec := &Record{
 		BenchID:          newID(),
 		Status:           status,
 		StartedAt:        started,
 		CompletedAt:      completed,
 		DurationMs:       completed.Sub(started).Milliseconds(),
-		Error:            fatal,
+		Error:            recordError,
 		URL:              opts.URL,
 		Model:            opts.Model,
 		SuiteVer:         SuiteVersion,
@@ -209,6 +203,19 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 		Rows:             rows,
 	}
 	return rec
+}
+
+// runStatus decides the saved status and error text. A cancelled run never keeps
+// a fatal-streak error that raced with cancellation.
+func runStatus(fatal string, ctxErr error) (status, errMsg string) {
+	switch {
+	case ctxErr != nil:
+		return "cancelled", ""
+	case fatal != "":
+		return "failed", fatal
+	default:
+		return "completed", ""
+	}
 }
 
 // runCategory runs one category with a worker pool; returns the fatal-streak message
@@ -261,6 +268,9 @@ func (r *runner) runCategory(ctx context.Context, items []suite.Item, rep Report
 				}
 				if atomic.AddInt64(&streak, 1) >= maxConsecutiveErrors {
 					fatalOnce.Do(func() {
+						if ctx.Err() != nil {
+							return // cancellation raced with the streak; stay cancelled
+						}
 						fatal = "stopped after " + strconv.Itoa(maxConsecutiveErrors) +
 							" failed requests in a row: " + row.Error
 						fatalFlag.Store(true)

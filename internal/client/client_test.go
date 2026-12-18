@@ -294,6 +294,80 @@ func TestModelsProbeErrorsAndEmptyList(t *testing.T) {
 	})
 }
 
+func TestMetadataOnlyChunksAreAnError(t *testing.T) {
+	streams := []string{
+		"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\ndata: [DONE]\n\n",
+		"data: {\"choices\":[]}\n\ndata: [DONE]\n\n",
+		"data: {\"model\":\"m\"}\n\ndata: [DONE]\n\n",
+		"data: {\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\ndata: [DONE]\n\n",
+	}
+	for _, body := range streams {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(body))
+		}))
+		res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16, Seed: 1234})
+		srv.Close()
+		if res.Error != "stream produced no chunks" {
+			t.Errorf("stream %q: error = %q, want stream produced no chunks", body, res.Error)
+		}
+	}
+}
+
+func TestFinishOnlyChunkIsValid(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16, Seed: 1234})
+	if res.Error != "" || res.FinishReason != "stop" {
+		t.Errorf("finish-only stream: error=%q finish=%q", res.Error, res.FinishReason)
+	}
+}
+
+func TestEmptyUsageFallsBackToDeltaTokens(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(
+			"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{}}\n\n" +
+				"data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16, Seed: 1234})
+	if res.Error != "" {
+		t.Fatalf("unexpected error: %q", res.Error)
+	}
+	if res.UsageSeen || res.CompletionTokensSeen {
+		t.Errorf("empty usage object should not count as measured usage: %+v", res)
+	}
+	if res.CompletionTokens != 1 {
+		t.Errorf("fallback completion tokens = %d, want 1", res.CompletionTokens)
+	}
+}
+
+func TestExplicitZeroUsageIsKept(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(
+			"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0}}\n\n" +
+				"data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16, Seed: 1234})
+	if res.Error != "" {
+		t.Fatalf("unexpected error: %q", res.Error)
+	}
+	if !res.UsageSeen || !res.PromptTokensSeen || !res.CompletionTokensSeen {
+		t.Errorf("explicit zero usage should count as seen: %+v", res)
+	}
+	if res.CompletionTokens != 0 || res.PromptTokens != 0 {
+		t.Errorf("explicit zero usage should be kept: prompt=%d completion=%d", res.PromptTokens, res.CompletionTokens)
+	}
+}
+
 func TestStreamWithOnlyDoneIsAnError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

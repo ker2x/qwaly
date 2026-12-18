@@ -22,16 +22,18 @@ import (
 
 // StreamResult is the outcome of one streamed chat completion.
 type StreamResult struct {
-	Answer           string
-	Reasoning        string
-	FinishReason     string
-	Model            string
-	CompletionTokens int
-	PromptTokens     int
-	UsageSeen        bool
-	TTFTMs           int64 // time to first content token, -1 when nothing streamed
-	Error            string
-	Attempts         int // requests sent: 1 normally, more after an HTTP 400 thinking-flag retry
+	Answer               string
+	Reasoning            string
+	FinishReason         string
+	Model                string
+	CompletionTokens     int
+	PromptTokens         int
+	UsageSeen            bool  // server reported at least one usage token field
+	PromptTokensSeen     bool  // server reported prompt_tokens (including 0)
+	CompletionTokensSeen bool  // server reported completion_tokens (including 0)
+	TTFTMs               int64 // time to first content token, -1 when nothing streamed
+	Error                string
+	Attempts             int // requests sent: 1 normally, more after an HTTP 400 thinking-flag retry
 }
 
 // ChatRequest is one chat completion ask.
@@ -81,8 +83,8 @@ type chunk struct {
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
+		PromptTokens     *int `json:"prompt_tokens"`
+		CompletionTokens *int `json:"completion_tokens"`
 	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
@@ -234,14 +236,23 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 		if err := json.Unmarshal([]byte(data), &ch); err != nil {
 			continue
 		}
-		sawChunk = true
+		hasPayload := false
 		if ch.Model != "" {
 			res.Model = ch.Model
 		}
 		if ch.Usage != nil {
-			res.UsageSeen = true
-			res.PromptTokens = ch.Usage.PromptTokens
-			res.CompletionTokens = ch.Usage.CompletionTokens
+			if ch.Usage.PromptTokens != nil {
+				res.PromptTokens = *ch.Usage.PromptTokens
+				res.PromptTokensSeen = true
+				res.UsageSeen = true
+				hasPayload = true
+			}
+			if ch.Usage.CompletionTokens != nil {
+				res.CompletionTokens = *ch.Usage.CompletionTokens
+				res.CompletionTokensSeen = true
+				res.UsageSeen = true
+				hasPayload = true
+			}
 		}
 		if ch.Error != nil && ch.Error.Message != "" && res.Error == "" {
 			res.Error = "stream error: " + ch.Error.Message
@@ -253,14 +264,20 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 				}
 				res.Answer += *choice.Delta.Content
 				deltaChunks++
+				hasPayload = true
 			}
 			if choice.Delta.ReasoningContent != nil && *choice.Delta.ReasoningContent != "" {
 				res.Reasoning += *choice.Delta.ReasoningContent
 				deltaChunks++
+				hasPayload = true
 			}
 			if choice.FinishReason != nil && *choice.FinishReason != "" {
 				res.FinishReason = *choice.FinishReason
+				hasPayload = true
 			}
+		}
+		if hasPayload {
+			sawChunk = true
 		}
 	}
 	if sawDone {
@@ -271,10 +288,10 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 	if err := sc.Err(); err != nil && res.Error == "" {
 		res.Error = err.Error()
 	}
-	if res.Error == "" && !res.UsageSeen && !sawChunk {
+	if res.Error == "" && !sawChunk {
 		res.Error = "stream produced no chunks"
 	}
-	if !res.UsageSeen {
+	if !res.CompletionTokensSeen {
 		res.CompletionTokens = deltaChunks
 	}
 	return res

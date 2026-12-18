@@ -303,7 +303,7 @@ func (r *runner) runItem(ctx context.Context, item suite.Item) Row {
 	if res.Attempts > 1 {
 		row.Attempts = res.Attempts
 	}
-	if row.PromptTokens == 0 && !res.UsageSeen {
+	if row.PromptTokens == 0 && !res.PromptTokensSeen {
 		row.PromptTokens = len(item.Prompt) / 4 // estimate; server reported nothing
 	}
 	sum := []rune(visibleOrReasoning(res))

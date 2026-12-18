@@ -24,6 +24,9 @@ import (
 type StreamResult struct {
 	Answer               string
 	Reasoning            string
+	ReasoningSeen        bool // server returned reasoning text or reasoning details
+	ReasoningTokens      int
+	ReasoningTokensSeen  bool // server reported completion_tokens_details.reasoning_tokens
 	FinishReason         string
 	Model                string
 	CompletionTokens     int
@@ -78,14 +81,20 @@ type chunk struct {
 	Model   string `json:"model"`
 	Choices []struct {
 		Delta struct {
-			Content          *string `json:"content"`
-			ReasoningContent *string `json:"reasoning_content"`
+			Content          *string         `json:"content"`
+			ReasoningContent *string         `json:"reasoning_content"`
+			Reasoning        *string         `json:"reasoning"`
+			ReasoningDetails json.RawMessage `json:"reasoning_details"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage *struct {
-		PromptTokens     *int `json:"prompt_tokens"`
-		CompletionTokens *int `json:"completion_tokens"`
+		PromptTokens            *int `json:"prompt_tokens"`
+		CompletionTokens        *int `json:"completion_tokens"`
+		ReasoningTokens         *int `json:"reasoning_tokens"`
+		CompletionTokensDetails *struct {
+			ReasoningTokens *int `json:"reasoning_tokens"`
+		} `json:"completion_tokens_details"`
 	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
@@ -266,6 +275,18 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 				res.UsageSeen = true
 				hasPayload = true
 			}
+			if ch.Usage.ReasoningTokens != nil {
+				res.ReasoningTokens = *ch.Usage.ReasoningTokens
+				res.ReasoningTokensSeen = true
+				res.UsageSeen = true
+				hasPayload = true
+			}
+			if ch.Usage.CompletionTokensDetails != nil && ch.Usage.CompletionTokensDetails.ReasoningTokens != nil {
+				res.ReasoningTokens = *ch.Usage.CompletionTokensDetails.ReasoningTokens
+				res.ReasoningTokensSeen = true
+				res.UsageSeen = true
+				hasPayload = true
+			}
 		}
 		if ch.Error != nil && ch.Error.Message != "" && res.Error == "" {
 			res.Error = "stream error: " + ch.Error.Message
@@ -279,8 +300,19 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 				deltaChunks++
 				hasPayload = true
 			}
+			reasoningDelta := false
 			if choice.Delta.ReasoningContent != nil && *choice.Delta.ReasoningContent != "" {
 				res.Reasoning += *choice.Delta.ReasoningContent
+				reasoningDelta = true
+			} else if choice.Delta.Reasoning != nil && *choice.Delta.Reasoning != "" {
+				res.Reasoning += *choice.Delta.Reasoning
+				reasoningDelta = true
+			}
+			if hasReasoningDetails(choice.Delta.ReasoningDetails) {
+				reasoningDelta = true
+			}
+			if reasoningDelta {
+				res.ReasoningSeen = true
 				deltaChunks++
 				hasPayload = true
 			}
@@ -308,6 +340,17 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 		res.CompletionTokens = deltaChunks
 	}
 	return res
+}
+
+func hasReasoningDetails(raw json.RawMessage) bool {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "null" {
+		return false
+	}
+	var values []json.RawMessage
+	if err := json.Unmarshal(raw, &values); err == nil {
+		return len(values) > 0
+	}
+	return true
 }
 
 // ModelsHTTPError is returned when /models responds with a non-200 HTTP status.

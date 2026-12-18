@@ -93,7 +93,9 @@ seconds), otherwise from the items finished so far.
 
 At the end a per-category table is printed and the full run is written to
 `--out` as JSON: configuration, summary, and one row per item (pass/fail, detail,
-token counts, timing, reply hash, and the reply text for failed items).
+token counts, timing, reply hash, and the reply text for failed items). Run records
+include a `warning` when reasoning was observed despite a thinking-off request;
+the terminal summary prints one run-level warning.
 
 Requests use `temperature: 0`, `top_p: 1`, `seed: 1234`, streaming with usage counts,
 and a per-item timeout of 120 s plus 150 ms per allowed output token. Each item's

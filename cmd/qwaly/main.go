@@ -303,6 +303,16 @@ func printSummary(rec *bench.Record) {
 		fmt.Printf("%-28s %6.1f%% %5d/%-3d %8d %10d %8.0f %8.0f\n", bench.LabelFor(name), s.Pct, s.Passed, s.Total, s.Errors, s.Truncated, s.AvgPPTps, s.AvgTGTps)
 	}
 	fmt.Printf("%-28s %6.1f%%\n", "overall", rec.OverallPct)
+	if warning := summaryWarning(rec); warning != "" {
+		fmt.Println(warning)
+	}
+}
+
+func summaryWarning(rec *bench.Record) string {
+	if rec.Warning == "" {
+		return ""
+	}
+	return "warning: " + rec.Warning
 }
 
 func splitTrim(s string) []string {

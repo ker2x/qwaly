@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"qwaly/internal/client"
 	"qwaly/internal/graders"
 	"qwaly/internal/suite"
 )
@@ -187,6 +188,80 @@ func TestSummarizeKeysOnlyScoredRows(t *testing.T) {
 	}
 	if s.KeysFound != 16 || s.KeysTotal != 16 || s.KeysStale != 0 {
 		t.Errorf("keys = found %d / total %d / stale %d, want 16/16/0", s.KeysFound, s.KeysTotal, s.KeysStale)
+	}
+}
+
+func TestReasoningDespiteThinkingOffDetector(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		thinking bool
+		res      client.StreamResult
+		want     bool
+	}{
+		{name: "reasoning text", res: client.StreamResult{ReasoningSeen: true}, want: true},
+		{name: "reasoning tokens", res: client.StreamResult{ReasoningTokensSeen: true, ReasoningTokens: 18}, want: true},
+		{name: "zero reasoning tokens", res: client.StreamResult{ReasoningTokensSeen: true}, want: false},
+		{name: "no evidence", res: client.StreamResult{}, want: false},
+		{name: "thinking on", thinking: true, res: client.StreamResult{ReasoningSeen: true, ReasoningTokensSeen: true, ReasoningTokens: 18}, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := reasoningDespiteThinkingOff(tc.thinking, tc.res); got != tc.want {
+				t.Errorf("reasoningDespiteThinkingOff() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunWarning(t *testing.T) {
+	if got := runWarning(nil); got != "" {
+		t.Errorf("runWarning(nil) = %q, want empty", got)
+	}
+	if got := runWarning([]Row{{ReasoningDespiteThinkingOff: false}}); got != "" {
+		t.Errorf("runWarning without detected reasoning = %q, want empty", got)
+	}
+	if got := runWarning([]Row{{ReasoningDespiteThinkingOff: true}}); got != reasoningWarningText {
+		t.Errorf("runWarning with detected reasoning = %q, want %q", got, reasoningWarningText)
+	}
+}
+
+func TestReasoningDespiteThinkingOffWarning(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(
+			"data: {\"choices\":[{\"delta\":{\"reasoning\":\"think\"}}]}\n\n" +
+				"data: {\"choices\":[{\"delta\":{\"content\":\"1\"},\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":22,\"completion_tokens_details\":{\"reasoning_tokens\":18}}}\n\n" +
+				"data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	items := []suite.Item{
+		{ID: "qa-off", Category: "qa", Prompt: "off", Accept: []string{"1"}, Mode: "number", MaxTokens: 64, Thinking: false},
+		{ID: "qa-on", Category: "qa", Prompt: "on", Accept: []string{"1"}, Mode: "number", MaxTokens: 64, Thinking: true},
+	}
+	rec := Run(context.Background(), Options{URL: srv.URL, Model: "fake", Concurrency: 1}, items, NopReporter{})
+	if len(rec.Rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rec.Rows))
+	}
+	var offDetected, onDetected bool
+	for _, row := range rec.Rows {
+		if row.ReasoningTokens != 18 {
+			t.Errorf("%s reasoning tokens = %d, want 18", row.ID, row.ReasoningTokens)
+		}
+		switch row.ID {
+		case "qa-off":
+			offDetected = row.ReasoningDespiteThinkingOff
+		case "qa-on":
+			onDetected = row.ReasoningDespiteThinkingOff
+		}
+	}
+	if !offDetected {
+		t.Error("thinking-off row with reasoning was not flagged")
+	}
+	if onDetected {
+		t.Error("thinking-on row was incorrectly flagged")
+	}
+	if rec.Warning != reasoningWarningText {
+		t.Errorf("run warning = %q, want %q", rec.Warning, reasoningWarningText)
 	}
 }
 

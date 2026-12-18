@@ -28,28 +28,30 @@ import (
 
 // Row is one item's result, as persisted.
 type Row struct {
-	ID               string `json:"id"`
-	Category         string `json:"category"`
-	Ok               bool   `json:"ok"`
-	Error            string `json:"error,omitempty"`
-	Excerpt          string `json:"excerpt,omitempty"`
-	Hash             string `json:"hash,omitempty"`
-	FinishReason     string `json:"finishReason,omitempty"`
-	UsageSeen        bool   `json:"usageSeen"`
-	Labeled          bool   `json:"labeled,omitempty"`
-	PromptTokens     int    `json:"promptTokens"`
-	CompletionTokens int    `json:"completionTokens"`
-	DurationMs       int64  `json:"durationMs"`
-	TTFTMs           int64  `json:"ttftMs,omitempty"`
-	Detail           string `json:"detail,omitempty"`
-	GradeCorrect     int    `json:"gradeCorrect,omitempty"`
-	GradeTotal       int    `json:"gradeTotal,omitempty"`
-	LongCorrect      int    `json:"longCorrect,omitempty"`
-	LongTotal        int    `json:"longTotal,omitempty"`
-	LongStale        int    `json:"longStale,omitempty"`
-	Attempts         int    `json:"attempts,omitempty"`
-	Reply            string `json:"reply,omitempty"`
-	Thinking         bool   `json:"thinking"`
+	ID                          string `json:"id"`
+	Category                    string `json:"category"`
+	Ok                          bool   `json:"ok"`
+	Error                       string `json:"error,omitempty"`
+	Excerpt                     string `json:"excerpt,omitempty"`
+	Hash                        string `json:"hash,omitempty"`
+	FinishReason                string `json:"finishReason,omitempty"`
+	UsageSeen                   bool   `json:"usageSeen"`
+	Labeled                     bool   `json:"labeled,omitempty"`
+	PromptTokens                int    `json:"promptTokens"`
+	CompletionTokens            int    `json:"completionTokens"`
+	ReasoningTokens             int    `json:"reasoningTokens,omitempty"`
+	ReasoningDespiteThinkingOff bool   `json:"reasoningDespiteThinkingOff,omitempty"`
+	DurationMs                  int64  `json:"durationMs"`
+	TTFTMs                      int64  `json:"ttftMs,omitempty"`
+	Detail                      string `json:"detail,omitempty"`
+	GradeCorrect                int    `json:"gradeCorrect,omitempty"`
+	GradeTotal                  int    `json:"gradeTotal,omitempty"`
+	LongCorrect                 int    `json:"longCorrect,omitempty"`
+	LongTotal                   int    `json:"longTotal,omitempty"`
+	LongStale                   int    `json:"longStale,omitempty"`
+	Attempts                    int    `json:"attempts,omitempty"`
+	Reply                       string `json:"reply,omitempty"`
+	Thinking                    bool   `json:"thinking"`
 }
 
 // WhyUnscored names why a row is left out of the category score: "", "error", or
@@ -94,6 +96,7 @@ type Record struct {
 	CompletedAt      time.Time                  `json:"completedAt"`
 	DurationMs       int64                      `json:"durationMs"`
 	Error            string                     `json:"error,omitempty"`
+	Warning          string                     `json:"warning,omitempty"`
 	URL              string                     `json:"url"`
 	Model            string                     `json:"model"`
 	SuiteVer         int                        `json:"suiteVersion"`
@@ -173,6 +176,7 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 	}
 
 	rows := r.rows
+	warning := runWarning(rows)
 	summary, overall := Summarize(rows)
 	for name, s := range summary {
 		s.DurationMs = catDur[name]
@@ -192,6 +196,7 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 		CompletedAt:      completed,
 		DurationMs:       completed.Sub(started).Milliseconds(),
 		Error:            recordError,
+		Warning:          warning,
 		URL:              opts.URL,
 		Model:            opts.Model,
 		SuiteVer:         SuiteVersion,
@@ -303,15 +308,17 @@ func (r *runner) runItem(ctx context.Context, item suite.Item) Row {
 		NoStorePromptCache: !r.opts.AllowPromptCache,
 	})
 	row := Row{
-		ID:               item.ID,
-		Category:         item.Category,
-		FinishReason:     res.FinishReason,
-		PromptTokens:     res.PromptTokens,
-		UsageSeen:        res.UsageSeen,
-		CompletionTokens: res.CompletionTokens,
-		DurationMs:       time.Since(t0).Milliseconds(),
-		TTFTMs:           res.TTFTMs,
-		Thinking:         item.Thinking,
+		ID:                          item.ID,
+		Category:                    item.Category,
+		FinishReason:                res.FinishReason,
+		PromptTokens:                res.PromptTokens,
+		UsageSeen:                   res.UsageSeen,
+		CompletionTokens:            res.CompletionTokens,
+		ReasoningTokens:             res.ReasoningTokens,
+		ReasoningDespiteThinkingOff: reasoningDespiteThinkingOff(item.Thinking, res),
+		DurationMs:                  time.Since(t0).Milliseconds(),
+		TTFTMs:                      res.TTFTMs,
+		Thinking:                    item.Thinking,
 	}
 	if res.Attempts > 1 {
 		row.Attempts = res.Attempts
@@ -349,6 +356,23 @@ func (r *runner) runItem(ctx context.Context, item suite.Item) Row {
 		}
 	}
 	return row
+}
+
+const reasoningWarningText = "thinking-off appears not to be honored; reasoning was observed despite thinking-off requests"
+
+func reasoningDespiteThinkingOff(thinking bool, res client.StreamResult) bool {
+	return !thinking && (res.ReasoningSeen || (res.ReasoningTokensSeen && res.ReasoningTokens > 0))
+}
+
+// runWarning returns one run-level warning. If reasoning appears despite a
+// thinking-off request once, treat thinking-off as unhonored for the whole run.
+func runWarning(rows []Row) string {
+	for _, row := range rows {
+		if row.ReasoningDespiteThinkingOff {
+			return reasoningWarningText
+		}
+	}
+	return ""
 }
 
 func visibleOrReasoning(res client.StreamResult) string {

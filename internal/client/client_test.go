@@ -243,6 +243,48 @@ func TestReasoningOnlyStreamIsNotAnError(t *testing.T) {
 	}
 }
 
+func TestReasoningMetadataDetected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(
+			"data: {\"choices\":[{\"delta\":{\"reasoning\":\"think \"}}]}\n\n" +
+				"data: {\"choices\":[{\"delta\":{\"reasoning\":\"more\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"more\"}]},\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":22,\"completion_tokens_details\":{\"reasoning_tokens\":18}}}\n\n" +
+				"data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 64, Seed: 1234, Thinking: false})
+	if res.Error != "" {
+		t.Fatalf("reasoning metadata stream reported error: %q", res.Error)
+	}
+	if res.Reasoning != "think more" || !res.ReasoningSeen {
+		t.Errorf("reasoning = %q, seen = %v; want accumulated reasoning and seen=true", res.Reasoning, res.ReasoningSeen)
+	}
+	if !res.ReasoningTokensSeen || res.ReasoningTokens != 18 {
+		t.Errorf("reasoning tokens = %d, seen = %v; want 18 and seen=true", res.ReasoningTokens, res.ReasoningTokensSeen)
+	}
+	if res.CompletionTokens != 22 || !res.UsageSeen {
+		t.Errorf("completion tokens = %d, usage seen = %v; want 22 and true", res.CompletionTokens, res.UsageSeen)
+	}
+}
+
+func TestHasReasoningDetails(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{raw: "", want: false},
+		{raw: "null", want: false},
+		{raw: "[]", want: false},
+		{raw: `[{"type":"reasoning.text"}]`, want: true},
+		{raw: `{"type":"reasoning.text"}`, want: true},
+	} {
+		if got := hasReasoningDetails(json.RawMessage(tc.raw)); got != tc.want {
+			t.Errorf("hasReasoningDetails(%s) = %v, want %v", tc.raw, got, tc.want)
+		}
+	}
+}
+
 // TestStreamDrainsAfterDoneForKeepAlive: a body closed with unread bytes after
 // [DONE] forces a new connection; draining should let the next request reuse it.
 func TestStreamDrainsAfterDoneForKeepAlive(t *testing.T) {

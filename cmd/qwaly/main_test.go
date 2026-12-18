@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"qwaly/internal/bench"
 	"qwaly/internal/client"
 	"qwaly/internal/suite"
 )
@@ -82,6 +83,16 @@ func TestCancelledDuringDiscovery(t *testing.T) {
 	}
 	if cancelledDuringDiscovery(context.Background(), errors.New("connection refused")) {
 		t.Error("an ordinary probe error should not be treated as cancellation")
+	}
+}
+
+func TestSummaryWarning(t *testing.T) {
+	if got := summaryWarning(&bench.Record{}); got != "" {
+		t.Errorf("summary warning without a warning = %q, want empty", got)
+	}
+	got := summaryWarning(&bench.Record{Warning: "thinking-off appears not to be honored"})
+	if got != "warning: thinking-off appears not to be honored" {
+		t.Errorf("summary warning = %q, want run-level warning", got)
 	}
 }
 

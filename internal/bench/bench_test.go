@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"qwaly/internal/graders"
 	"qwaly/internal/suite"
 )
 
@@ -97,6 +98,20 @@ func TestWorkerPoolIsContinuous(t *testing.T) {
 	// A batched pool would allow at most the 3 other items of the first wave (4 workers).
 	if fastDoneWhileSlow < n-width {
 		t.Errorf("pool appears batched: only %d fast items finished before the slow item ended", fastDoneWhileSlow)
+	}
+}
+
+func TestGradeDetailNoLeadingSeparator(t *testing.T) {
+	arith := suite.Item{Category: "arith"}
+	if got := gradeDetail(arith, graders.Result{Parsed: "", GradeCorrect: 0, GradeTotal: 10}); got != "0/10 steps" {
+		t.Errorf("empty parsed arith detail = %q, want %q", got, "0/10 steps")
+	}
+	if got := gradeDetail(arith, graders.Result{Parsed: "42", GradeCorrect: 3, GradeTotal: 10}); got != "42 · 3/10 steps" {
+		t.Errorf("arith detail = %q, want %q", got, "42 · 3/10 steps")
+	}
+	track := suite.Item{Category: "track"}
+	if got := gradeDetail(track, graders.Result{Parsed: "", GradeCorrect: 0, GradeTotal: 5}); got != "0/5 people" {
+		t.Errorf("empty parsed track detail = %q, want %q", got, "0/5 people")
 	}
 }
 

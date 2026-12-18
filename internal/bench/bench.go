@@ -359,14 +359,21 @@ func gradeDetail(item suite.Item, g graders.Result) string {
 	switch item.Category {
 	case "arith":
 		if g.GradeTotal > 0 {
-			return g.Parsed + fmt.Sprintf(" · %d/%d steps", g.GradeCorrect, g.GradeTotal)
+			return joinDetail(g.Parsed, fmt.Sprintf("%d/%d steps", g.GradeCorrect, g.GradeTotal))
 		}
 	case "track":
 		if g.GradeTotal > 0 {
-			return g.Parsed + fmt.Sprintf(" · %d/%d people", g.GradeCorrect, g.GradeTotal)
+			return joinDetail(g.Parsed, fmt.Sprintf("%d/%d people", g.GradeCorrect, g.GradeTotal))
 		}
 	}
 	return g.Parsed
+}
+
+func joinDetail(parsed, extra string) string {
+	if parsed == "" {
+		return extra
+	}
+	return parsed + " · " + extra
 }
 
 var wsRe = regexp.MustCompile(`\s+`)

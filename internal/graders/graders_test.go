@@ -6,6 +6,8 @@ package graders
 import (
 	"testing"
 	"unicode/utf8"
+
+	"qwaly/internal/suite"
 )
 
 func TestVisibleAnswer(t *testing.T) {
@@ -30,6 +32,23 @@ func TestVisibleAnswer(t *testing.T) {
 		if !utf8.ValidString(VisibleAnswer(c.in)) {
 			t.Errorf("VisibleAnswer(%q) returned invalid UTF-8", c.in)
 		}
+	}
+}
+
+func TestEmptyAcceptDoesNotPanic(t *testing.T) {
+	for _, mode := range []string{"number", "date", "list", "binary", "word", "substring", ""} {
+		if ScoreQa(nil, mode, "Answer: 1") {
+			t.Errorf("empty accept in mode %q should fail", mode)
+		}
+	}
+	if r := Score(suite.Item{Category: "qa", Mode: "date"}, "2024-01-01"); r.Ok {
+		t.Error("empty accept item should not pass")
+	}
+	if r := Score(suite.Item{Category: "arith"}, "Answer: 1"); r.Ok {
+		t.Error("nil ExpectedNum should not panic or pass")
+	}
+	if r := Score(suite.Item{Category: "gsm8k"}, "Answer: 1"); r.Ok {
+		t.Error("nil ExpectedFloat should not panic or pass")
 	}
 }
 

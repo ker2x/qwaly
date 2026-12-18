@@ -33,12 +33,18 @@ func Score(item suite.Item, reply string) Result {
 		ok, parsed, labeled := ScoreReason(item.ExpectedFirst, item.ExpectedSecond, reply)
 		return Result{Ok: ok, Parsed: parsed, Labeled: labeled}
 	case "arith":
+		if item.ExpectedNum == nil {
+			return Result{}
+		}
 		ok, parsed, labeled, gc, gt := ScoreArith(*item.ExpectedNum, item.ExpectedSteps, reply)
 		return Result{Ok: ok, Parsed: parsed, Labeled: labeled, GradeCorrect: gc, GradeTotal: gt}
 	case "track":
 		ok, parsed, labeled, gc, gt := ScoreTrack(item.People, item.Track, reply)
 		return Result{Ok: ok, Parsed: parsed, Labeled: labeled, GradeCorrect: gc, GradeTotal: gt}
 	case "gsm8k":
+		if item.ExpectedFloat == nil {
+			return Result{}
+		}
 		ok, parsed, labeled := ScoreSingle(*item.ExpectedFloat, reply)
 		return Result{Ok: ok, Parsed: parsed, Labeled: labeled}
 	case "mmlupro":

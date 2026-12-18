@@ -68,6 +68,9 @@ func containsStr(list []string, s string) bool {
 // mode the last N integers in order, word mode needs a whole-word hit in a short,
 // un-hedged reply (or a committed lead, or ending on the answer).
 func ScoreQa(accept []string, mode, reply string) bool {
+	if len(accept) == 0 {
+		return false
+	}
 	text := VisibleAnswer(reply)
 	switch mode {
 	case "number":

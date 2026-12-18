@@ -101,6 +101,45 @@ func TestWorkerPoolIsContinuous(t *testing.T) {
 	}
 }
 
+type recordingReporter struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (r *recordingReporter) RunStart(int)   {}
+func (r *recordingReporter) Message(string) {}
+func (r *recordingReporter) CategoryStart(cat, _ string, _, _ int) {
+	r.mu.Lock()
+	r.events = append(r.events, "start:"+cat)
+	r.mu.Unlock()
+}
+func (r *recordingReporter) ItemDone(string, Row) {}
+func (r *recordingReporter) CategoryEnd(cat string, _ CategorySummary) {
+	r.mu.Lock()
+	r.events = append(r.events, "end:"+cat)
+	r.mu.Unlock()
+}
+
+func TestCancelledRunDoesNotStartRemainingCategories(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	items := []suite.Item{
+		{ID: "qa-1", Category: "qa", Prompt: "q", Accept: []string{"1"}, Mode: "number", MaxTokens: 16},
+		{ID: "arith-1", Category: "arith", Prompt: "a", MaxTokens: 16},
+	}
+	rep := &recordingReporter{}
+	rec := Run(ctx, Options{URL: "http://127.0.0.1:1/v1", Model: "fake", Concurrency: 1}, items, rep)
+	if rec.Status != "cancelled" {
+		t.Errorf("status = %q, want cancelled", rec.Status)
+	}
+	if len(rec.Rows) != 0 {
+		t.Errorf("rows = %d, want 0", len(rec.Rows))
+	}
+	if len(rep.events) != 0 {
+		t.Errorf("unexpected category events after cancellation: %v", rep.events)
+	}
+}
+
 func TestGradeDetailNoLeadingSeparator(t *testing.T) {
 	arith := suite.Item{Category: "arith"}
 	if got := gradeDetail(arith, graders.Result{Parsed: "", GradeCorrect: 0, GradeTotal: 10}); got != "0/10 steps" {

@@ -155,7 +155,7 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 	catDur := map[string]int64{}
 	var attemptedCategories []string
 	for _, cat := range order {
-		if fatal != "" {
+		if fatal != "" || ctx.Err() != nil {
 			break
 		}
 		catStart := time.Now()

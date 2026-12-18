@@ -79,7 +79,6 @@ type CategorySummary struct {
 	KeysFound        int     `json:"keysFound,omitempty"`
 	KeysTotal        int     `json:"keysTotal,omitempty"`
 	KeysStale        int     `json:"keysStale,omitempty"`
-	MeanCompletion   int     `json:"meanCompletionTokens"`
 	DurationMs       int64   `json:"durationMs,omitempty"`
 	PromptTokens     int64   `json:"promptTokens,omitempty"`
 	CompletionTokens int64   `json:"completionTokens,omitempty"`
@@ -460,7 +459,6 @@ func Summarize(rows []Row) (map[string]CategorySummary, float64) {
 		c.KeysFound += r.LongCorrect
 		c.KeysTotal += r.LongTotal
 		c.KeysStale += r.LongStale
-		c.MeanCompletion += r.CompletionTokens
 		c.PromptTokens += int64(r.PromptTokens)
 		c.CompletionTokens += int64(r.CompletionTokens)
 	}
@@ -476,9 +474,6 @@ func Summarize(rows []Row) (map[string]CategorySummary, float64) {
 		}
 		if c.Total > 0 {
 			c.CoveragePct = round1(100 * float64(c.Scored) / float64(c.Total))
-		}
-		if c.Total > 0 {
-			c.MeanCompletion = c.MeanCompletion / c.Total
 		}
 		out[name] = *c
 	}

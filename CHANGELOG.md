@@ -6,6 +6,9 @@ All notable changes to qwaly are documented here.
 
 ### Fixed
 
+- **CLI:** treat SIGINT during `/models` discovery as cancellation (exit 130) instead of reporting an unreachable-endpoint error ([#50](https://github.com/ker2x/qwaly/issues/50)).
+- **Client:** parse Prometheus samples with quoted label values containing spaces or escaped characters ([#52](https://github.com/ker2x/qwaly/issues/52)).
+- **Bench:** save the effective concurrency after clamping non-positive values, so run metadata matches execution ([#56](https://github.com/ker2x/qwaly/issues/56)).
 - **Bench:** clamp non-positive `Concurrency` to 1 inside `bench.Run`/`runCategory`, matching the CLI clamp ([#15](https://github.com/ker2x/qwaly/issues/15), [`5ccbe8f`](https://github.com/ker2x/qwaly/commit/5ccbe8f)).
 - **Client/CLI:** report real `/models` probe failures instead of swallowing them, distinguishing unreachable hosts, HTTP errors, and invalid response bodies ([#30](https://github.com/ker2x/qwaly/issues/30), [`8c45178`](https://github.com/ker2x/qwaly/commit/8c45178)).
 - **CLI:** reject combining `--dry-run` and `--dump-suite` with exit code 2 instead of silently ignoring `--dry-run` ([#20](https://github.com/ker2x/qwaly/issues/20), [`8edfc15`](https://github.com/ker2x/qwaly/commit/8edfc15)).

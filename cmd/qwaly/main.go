@@ -117,6 +117,10 @@ func main() {
 	if chosen == "" {
 		models, err := cli.ModelsProbe(ctx)
 		if err != nil {
+			if cancelledDuringDiscovery(ctx, err) {
+				fmt.Fprintln(os.Stderr, "cancelled")
+				os.Exit(130)
+			}
 			fmt.Fprintln(os.Stderr, modelsProbeErrorMessage(strings.TrimRight(url, "/"), err))
 			os.Exit(1)
 		}
@@ -193,6 +197,12 @@ func modelsProbeErrorMessage(baseURL string, err error) string {
 	default:
 		return fmt.Sprintf("cannot reach %s/models: %v", baseURL, err)
 	}
+}
+
+// cancelledDuringDiscovery reports whether the parent run context was cancelled
+// while probing /models. A probe timeout is not a user cancellation.
+func cancelledDuringDiscovery(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
 }
 
 // usage prints the flag help plus every category available to --categories.

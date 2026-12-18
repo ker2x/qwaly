@@ -193,6 +193,32 @@ func TestMetricsStripsLabelsAndSumsSeries(t *testing.T) {
 	}
 }
 
+func TestMetricsParsesQuotedLabelValues(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`llamacpp:tokens_predicted_total{slot="a b"} 10
+llamacpp:tokens_predicted_total{slot="c } d"} 15
+llamacpp:tokens_predicted_total{slot="quote \" and \\ slash"} 5
+broken{label="unterminated} 100
+other 2
+other 3
+`))
+	}))
+	defer srv.Close()
+	m, err := New(srv.URL+"/v1", "").Metrics(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m["llamacpp:tokens_predicted_total"]; got != 30 {
+		t.Errorf("quoted label values: got %v, want 30; metrics = %v", got, m)
+	}
+	if _, ok := m["broken"]; ok {
+		t.Error("an unterminated label set should be skipped")
+	}
+	if got := m["other"]; got != 5 {
+		t.Errorf("unlabelled series: got %v, want 5", got)
+	}
+}
+
 func TestReasoningOnlyStreamIsNotAnError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -277,6 +303,14 @@ func TestModelsProbeErrorsAndEmptyList(t *testing.T) {
 		srv.Close()
 		if _, err := New(url+"/v1", "").ModelsProbe(context.Background()); err == nil {
 			t.Fatal("closed server should return a transport error")
+		}
+	})
+	t.Run("cancelled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := New("http://127.0.0.1:1/v1", "").ModelsProbe(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled /models probe error = %v, want context.Canceled", err)
 		}
 	})
 	t.Run("reachable with empty list", func(t *testing.T) {

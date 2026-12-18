@@ -219,7 +219,7 @@ func TestRunRecordsOnlyAttemptedCategories(t *testing.T) {
 
 func testFloat(v float64) *float64 { return &v }
 
-func TestRunClampsNonPositiveConcurrency(t *testing.T) {
+func TestRunClampsConcurrencyAndRecordsEffectiveValue(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
@@ -229,10 +229,20 @@ func TestRunClampsNonPositiveConcurrency(t *testing.T) {
 		{ID: "qa-01", Category: "qa", Prompt: "q1", Accept: []string{"1"}, Mode: "number", MaxTokens: 16},
 		{ID: "qa-02", Category: "qa", Prompt: "q2", Accept: []string{"1"}, Mode: "number", MaxTokens: 16},
 	}
-	for _, width := range []int{0, -4} {
-		rec := Run(context.Background(), Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: width}, items, NopReporter{})
+	for _, tc := range []struct {
+		width int
+		want  int
+	}{
+		{width: 0, want: 1},
+		{width: -4, want: 1},
+		{width: 3, want: 3},
+	} {
+		rec := Run(context.Background(), Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: tc.width}, items, NopReporter{})
 		if rec.Status != "completed" || len(rec.Rows) != len(items) {
-			t.Errorf("concurrency=%d: status=%s rows=%d, want completed and %d rows", width, rec.Status, len(rec.Rows), len(items))
+			t.Errorf("concurrency=%d: status=%s rows=%d, want completed and %d rows", tc.width, rec.Status, len(rec.Rows), len(items))
+		}
+		if rec.Concurrency != tc.want {
+			t.Errorf("concurrency=%d: saved concurrency=%d, want %d", tc.width, rec.Concurrency, tc.want)
 		}
 	}
 }

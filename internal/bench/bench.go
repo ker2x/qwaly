@@ -139,6 +139,9 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 	if rep == nil {
 		rep = NopReporter{}
 	}
+	if opts.Concurrency < 1 {
+		opts.Concurrency = 1
+	}
 	started := time.Now()
 	r := &runner{opts: opts, cli: client.New(opts.URL, opts.APIKey)}
 	byCat := map[string][]suite.Item{}

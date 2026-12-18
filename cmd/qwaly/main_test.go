@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"strings"
@@ -64,6 +65,23 @@ func TestModelsProbeErrorMessages(t *testing.T) {
 	decode := modelsProbeErrorMessage(base, &client.ModelsDecodeError{Err: errors.New("invalid character")})
 	if !strings.HasPrefix(decode, "invalid response from "+base+"/models: ") {
 		t.Errorf("decode message = %q", decode)
+	}
+}
+
+func TestCancelledDuringDiscovery(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if !cancelledDuringDiscovery(ctx, context.Canceled) {
+		t.Error("a cancelled parent context should be treated as cancellation")
+	}
+	if !cancelledDuringDiscovery(context.Background(), context.Canceled) {
+		t.Error("a context.Canceled probe error should be treated as cancellation")
+	}
+	if cancelledDuringDiscovery(context.Background(), context.DeadlineExceeded) {
+		t.Error("a probe timeout should not be treated as user cancellation")
+	}
+	if cancelledDuringDiscovery(context.Background(), errors.New("connection refused")) {
+		t.Error("an ordinary probe error should not be treated as cancellation")
 	}
 }
 

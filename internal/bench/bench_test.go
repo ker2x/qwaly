@@ -100,6 +100,22 @@ func TestWorkerPoolIsContinuous(t *testing.T) {
 	}
 }
 
+func TestSummarizeKeysOnlyScoredRows(t *testing.T) {
+	rows := []Row{
+		{Category: "long", Ok: true, LongCorrect: 16, LongTotal: 16},
+		{Category: "long", Ok: false, FinishReason: "length", LongCorrect: 8, LongTotal: 16, LongStale: 2},
+		{Category: "long", Error: "HTTP 500", LongCorrect: 5, LongTotal: 16},
+	}
+	summary, _ := Summarize(rows)
+	s := summary["long"]
+	if s.Scored != 1 || s.Truncated != 1 || s.Errors != 1 {
+		t.Errorf("counts: scored=%d truncated=%d errors=%d", s.Scored, s.Truncated, s.Errors)
+	}
+	if s.KeysFound != 16 || s.KeysTotal != 16 || s.KeysStale != 0 {
+		t.Errorf("keys = found %d / total %d / stale %d, want 16/16/0", s.KeysFound, s.KeysTotal, s.KeysStale)
+	}
+}
+
 func TestRunRecordsOnlyAttemptedCategories(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)

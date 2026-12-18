@@ -459,10 +459,10 @@ func Summarize(rows []Row) (map[string]CategorySummary, float64) {
 			}
 			c.GradeCorrect += r.GradeCorrect
 			c.GradeTotal += r.GradeTotal
+			c.KeysFound += r.LongCorrect
+			c.KeysTotal += r.LongTotal
+			c.KeysStale += r.LongStale
 		}
-		c.KeysFound += r.LongCorrect
-		c.KeysTotal += r.LongTotal
-		c.KeysStale += r.LongStale
 		c.PromptTokens += int64(r.PromptTokens)
 		c.CompletionTokens += int64(r.CompletionTokens)
 	}

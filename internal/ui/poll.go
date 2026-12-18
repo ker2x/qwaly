@@ -16,6 +16,24 @@ const (
 	metricTGPred   = "llamacpp:tokens_predicted_total"
 )
 
+// rateEMA smooths the server's pp/tg rates. The first sample seeds the average
+// directly instead of blending it with zero.
+type rateEMA struct {
+	pp, tg float64
+	seeded bool
+}
+
+func (e *rateEMA) update(ppRate, tgRate float64) (float64, float64) {
+	if !e.seeded {
+		e.pp, e.tg = ppRate, tgRate
+		e.seeded = true
+	} else {
+		e.pp = 0.5*e.pp + 0.5*ppRate
+		e.tg = 0.5*e.tg + 0.5*tgRate
+	}
+	return e.pp, e.tg
+}
+
 // StartMetricsPoller polls the server's /metrics every 5 seconds and feeds live
 // throughput into the pacman line: pp = prompt tokens processed per wall second,
 // tg = tokens generated per wall second — the aggregate the whole server is doing
@@ -34,7 +52,7 @@ func startMetricsPoller(ctx context.Context, baseURL, apiKey string, rep *PacRep
 		defer ticker.Stop()
 		var prev map[string]float64
 		var prevAt time.Time
-		var ppAvg, tgAvg float64
+		var ema rateEMA
 		for {
 			select {
 			case <-ctx.Done():
@@ -72,8 +90,7 @@ func startMetricsPoller(ctx context.Context, baseURL, apiKey string, rep *PacRep
 				if dPP < 0 || dTG < 0 {
 					continue
 				}
-				ppAvg = 0.5*ppAvg + 0.5*(dPP/dt)
-				tgAvg = 0.5*tgAvg + 0.5*(dTG/dt)
+				ppAvg, tgAvg := ema.update(dPP/dt, dTG/dt)
 				rep.SetServerRates(ppAvg, tgAvg)
 			}
 		}

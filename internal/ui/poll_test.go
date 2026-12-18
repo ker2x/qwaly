@@ -27,6 +27,18 @@ func waitFor(t *testing.T, deadline time.Duration, cond func() bool) bool {
 	return cond()
 }
 
+func TestRateEMASeedsFromFirstSample(t *testing.T) {
+	var ema rateEMA
+	pp, tg := ema.update(100, 20)
+	if pp != 100 || tg != 20 {
+		t.Fatalf("first sample = (%v, %v), want (100, 20)", pp, tg)
+	}
+	pp, tg = ema.update(200, 40)
+	if pp != 150 || tg != 30 {
+		t.Errorf("second sample = (%v, %v), want (150, 30)", pp, tg)
+	}
+}
+
 func TestMetricsPollerMissingKeysKeepsLocalRates(t *testing.T) {
 	var scrapes atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

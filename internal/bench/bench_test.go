@@ -100,6 +100,35 @@ func TestWorkerPoolIsContinuous(t *testing.T) {
 	}
 }
 
+func TestRunRecordsOnlyAttemptedCategories(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	var items []suite.Item
+	for i := 0; i < 10; i++ {
+		items = append(items, suite.Item{ID: fmt.Sprintf("qa-%02d", i), Category: "qa", Prompt: "q", Accept: []string{"1"}, Mode: "number", MaxTokens: 16})
+	}
+	items = append(items, suite.Item{ID: "gsm8k-0001", Category: "gsm8k", Prompt: "g", ExpectedFloat: testFloat(1), MaxTokens: 16})
+	rec := Run(context.Background(), Options{
+		URL: srv.URL + "/v1", Model: "fake", Concurrency: 1,
+		Categories: []string{"qa", "gsm8k"},
+	}, items, NopReporter{})
+	if rec.Status != "failed" {
+		t.Fatalf("status = %q, want failed (error=%q)", rec.Status, rec.Error)
+	}
+	if len(rec.Categories) != 1 || rec.Categories[0] != "qa" {
+		t.Errorf("categories = %v, want only attempted [qa]", rec.Categories)
+	}
+	for _, row := range rec.Rows {
+		if row.Category == "gsm8k" {
+			t.Errorf("gsm8k row should not exist in an aborted qa run: %+v", row)
+		}
+	}
+}
+
+func testFloat(v float64) *float64 { return &v }
+
 func TestRunClampsNonPositiveConcurrency(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

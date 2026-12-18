@@ -153,6 +153,7 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 
 	fatal := ""
 	catDur := map[string]int64{}
+	var attemptedCategories []string
 	for _, cat := range order {
 		if fatal != "" {
 			break
@@ -161,6 +162,9 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 		fatal = r.runCategory(ctx, byCat[cat], rep)
 		catDur[cat] = time.Since(catStart).Milliseconds()
 		catRows := r.rowsOf(cat)
+		if len(catRows) > 0 {
+			attemptedCategories = append(attemptedCategories, cat)
+		}
 		sum, _ := Summarize(catRows)
 		rep.CategoryEnd(cat, sum[cat])
 	}
@@ -195,7 +199,7 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 		Model:            opts.Model,
 		SuiteVer:         SuiteVersion,
 		ScoringVer:       ScoringVersion,
-		Categories:       opts.Categories,
+		Categories:       attemptedCategories,
 		Concurrency:      opts.Concurrency,
 		LongSizes:        opts.LongSizes,
 		LongItems:        opts.LongItems,

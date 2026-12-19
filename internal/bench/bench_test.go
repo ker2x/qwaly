@@ -191,6 +191,20 @@ func TestSummarizeKeysOnlyScoredRows(t *testing.T) {
 	}
 }
 
+func TestSummarizeOverallIncludesZeroScoredCategories(t *testing.T) {
+	rows := []Row{
+		{Category: "qa", Ok: false, Error: "HTTP 500"},
+		{Category: "arith", Ok: true},
+	}
+	summary, overall := Summarize(rows)
+	if summary["qa"].Scored != 0 || summary["qa"].Pct != 0 {
+		t.Errorf("zero-scored QA summary = %+v, want scored=0 and pct=0", summary["qa"])
+	}
+	if overall != 50.0 {
+		t.Errorf("overall = %v, want 50 (zero-scored QA counts as 0 and arithmetic as 100)", overall)
+	}
+}
+
 func TestReasoningDespiteThinkingOffDetector(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

@@ -482,7 +482,8 @@ func newID() string {
 }
 
 // Summarize aggregates rows into per-category summaries and the overall percentage
-// (mean of the category percentages, one decimal).
+// (mean of all attempted category percentages, one decimal). Categories with no
+// scored rows have Pct == 0 and count as zero in the overall mean.
 func Summarize(rows []Row) (map[string]CategorySummary, float64) {
 	cats := map[string]*CategorySummary{}
 	var order []string
@@ -521,11 +522,11 @@ func Summarize(rows []Row) (map[string]CategorySummary, float64) {
 		c := cats[name]
 		if c.Scored > 0 {
 			c.Pct = round1(100 * float64(c.Passed) / float64(c.Scored))
-			pctSum += c.Pct
-			pctCount++
 		}
 		if c.Total > 0 {
 			c.CoveragePct = round1(100 * float64(c.Scored) / float64(c.Total))
+			pctSum += c.Pct
+			pctCount++
 		}
 		out[name] = *c
 	}

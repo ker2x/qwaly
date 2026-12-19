@@ -95,8 +95,10 @@ At the end a per-category table is printed and the full run is written to
 `--out` as JSON: configuration, summary, and one row per item (pass/fail, detail,
 token counts, timing, reply hash, and the reply text for failed items). Run records
 include a `warning` when reasoning was observed despite a thinking-off request;
-the terminal summary prints one run-level warning. Suite validation rejects
-track items whose `People` and `Track` lengths differ before any requests are sent.
+the terminal summary prints one run-level warning. The overall percentage is the
+mean of all attempted category percentages; a category with no scored rows counts
+as `0%`. Suite validation rejects track items whose `People` and `Track` lengths
+differ before any requests are sent.
 
 Requests use `temperature: 0`, `top_p: 1`, `seed: 1234`, streaming with usage counts,
 and a per-item timeout of 120 s plus 150 ms per allowed output token. Each item's

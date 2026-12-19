@@ -84,6 +84,8 @@ Example:
 ./qwaly --categories qa,gsm8k --concurrency 16
 ```
 
+**Note:** a full benchmark (all categories) consumes more than 2M tokens.
+
 ## Output
 
 While running, a live progress line is drawn on stderr: a pacman crossing the bar as

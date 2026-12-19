@@ -5,7 +5,6 @@ package graders
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -94,7 +93,7 @@ func ScoreQa(accept []string, mode, reply string) bool {
 		{
 			want := digitList(accept[0])
 			got := digitList(text)
-			if len(got) < len(want) {
+			if len(want) == 0 || len(got) < len(want) {
 				return false
 			}
 			tail := got[len(got)-len(want):]
@@ -178,11 +177,17 @@ func ScoreQa(accept []string, mode, reply string) bool {
 	}
 }
 
-func digitList(s string) []int64 {
-	var out []int64
+// digitList returns normalized decimal integers without a fixed-width limit.
+// Comparing the strings avoids int64 overflow aliasing and preserves leading-zero
+// normalization from the previous parser.
+func digitList(s string) []string {
+	var out []string
 	for _, m := range digitsRe.FindAllString(s, -1) {
-		n, _ := strconv.ParseInt(m, 10, 64)
-		out = append(out, n)
+		normalized := strings.TrimLeft(m, "0")
+		if normalized == "" {
+			normalized = "0"
+		}
+		out = append(out, normalized)
 	}
 	return out
 }

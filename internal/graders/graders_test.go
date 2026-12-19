@@ -214,6 +214,26 @@ func TestScoreQaModes(t *testing.T) {
 	}
 }
 
+func TestScoreQaListLargeIntegers(t *testing.T) {
+	const maxPlusOne = "9223372036854775808"
+	const maxPlusTwo = "9223372036854775809"
+	if !ScoreQa([]string{maxPlusOne}, "list", maxPlusOne) {
+		t.Error("identical integers beyond int64 should match")
+	}
+	if ScoreQa([]string{maxPlusOne}, "list", maxPlusTwo) {
+		t.Error("different integers beyond int64 must not alias")
+	}
+	if ScoreQa([]string{"9223372036854775807"}, "list", maxPlusOne) {
+		t.Error("an overflowing integer must not alias MaxInt64")
+	}
+	if !ScoreQa([]string{"0001, 0002"}, "list", "1, 2") {
+		t.Error("leading zeros should still normalize")
+	}
+	if ScoreQa([]string{""}, "list", "1") {
+		t.Error("an empty expected list must not pass")
+	}
+}
+
 func TestMmluLetters(t *testing.T) {
 	cases := []struct {
 		reply string

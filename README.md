@@ -55,7 +55,8 @@ qwaly --url http://127.0.0.1:8731/v1 [--model <model-id>] [flags]
 ```
 
 If `--model` is omitted, the first model returned by `GET /models` is used. The URL
-defaults to a local server on port 8731.
+defaults to a local server on port 8731. Positional arguments are rejected; pass all
+options as flags.
 
 Flags:
 

@@ -31,6 +31,18 @@ func TestUsageListsAllCategories(t *testing.T) {
 	}
 }
 
+func TestValidateNoPositionalArgs(t *testing.T) {
+	if err := validateNoPositionalArgs(nil); err != nil {
+		t.Errorf("no positional arguments should be accepted: %v", err)
+	}
+	if err := validateNoPositionalArgs([]string{"unexpected"}); err == nil || !strings.Contains(err.Error(), "unexpected") {
+		t.Errorf("unexpected positional argument was not rejected: %v", err)
+	}
+	if err := validateNoPositionalArgs([]string{"one", "two"}); err == nil || !strings.Contains(err.Error(), "one two") {
+		t.Errorf("multiple positional arguments were not reported: %v", err)
+	}
+}
+
 func TestValidateModeFlagsRejectsDryRunWithDumpSuite(t *testing.T) {
 	if err := validateModeFlags(true, "/tmp/opencode/qwaly-suite.json"); err == nil {
 		t.Error("--dry-run with --dump-suite should be rejected")

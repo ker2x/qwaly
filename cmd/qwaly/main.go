@@ -40,6 +40,11 @@ func main() {
 	flag.Usage = usage(flag.CommandLine)
 	flag.Parse()
 
+	if err := validateNoPositionalArgs(flag.Args()); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		flag.Usage()
+		os.Exit(2)
+	}
 	if err := validateModeFlags(*dryRun, *dumpSuite); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -170,6 +175,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "failure:", rec.Error)
 		os.Exit(1)
 	}
+}
+
+// validateNoPositionalArgs rejects arguments that the CLI does not define.
+func validateNoPositionalArgs(args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("unexpected positional arguments: %s", strings.Join(args, " "))
+	}
+	return nil
 }
 
 // validateModeFlags rejects mutually exclusive output modes.

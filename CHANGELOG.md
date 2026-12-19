@@ -10,6 +10,7 @@ All notable changes to qwaly are documented here.
 - **Client:** parse Prometheus samples with quoted label values containing spaces or escaped characters ([#52](https://github.com/ker2x/qwaly/issues/52)).
 - **Bench:** save the effective concurrency after clamping non-positive values, so run metadata matches execution ([#56](https://github.com/ker2x/qwaly/issues/56)).
 - **Bench:** include zero-scored categories as `0%` in the overall mean ([#48](https://github.com/ker2x/qwaly/issues/48)).
+- **Bench:** count errors and truncations as failed tests in category and overall percentages, and bump the scoring version to 2 ([#42](https://github.com/ker2x/qwaly/issues/42), [#57](https://github.com/ker2x/qwaly/issues/57)).
 - **Client:** flag streams ending without `finish_reason` instead of grading incomplete replies ([#42](https://github.com/ker2x/qwaly/issues/42)).
 - **CLI:** reject unexpected positional arguments instead of ignoring them and later flags ([#33](https://github.com/ker2x/qwaly/issues/33)).
 - **Client/Bench:** detect reasoning despite thinking-off requests and add a run-level warning to run summaries ([#57](https://github.com/ker2x/qwaly/issues/57)).

@@ -54,9 +54,10 @@ type Row struct {
 	Thinking                    bool   `json:"thinking"`
 }
 
-// WhyUnscored names why a row is left out of the category score: "", "error", or
-// "truncated" (the reply hit max_tokens before committing to an answer).
-func WhyUnscored(r Row) string {
+// incompleteReason classifies rows excluded from complete-response coverage and
+// detailed key statistics: "", "error", or "truncated" (the reply hit max_tokens
+// before committing to an answer). Incomplete rows still count as failures in Pct.
+func incompleteReason(r Row) string {
 	if r.Error != "" {
 		return "error"
 	}
@@ -66,7 +67,9 @@ func WhyUnscored(r Row) string {
 	return ""
 }
 
-// CategorySummary is one category's share of the run.
+// CategorySummary is one category's share of the run. Pct is Passed/Total, so
+// errors and truncations count as failed tests. Scored counts complete rows only
+// and is used for CoveragePct and detailed key statistics.
 type CategorySummary struct {
 	Passed           int     `json:"passed"`
 	Total            int     `json:"total"`
@@ -127,7 +130,7 @@ const (
 	maxConsecutiveErrors = 8
 	defaultRequestSeed   = 1234
 	SuiteVersion         = 1
-	ScoringVersion       = 1
+	ScoringVersion       = 2 // v2: errors and truncations count as failed tests in Pct.
 )
 
 type runner struct {
@@ -482,8 +485,8 @@ func newID() string {
 }
 
 // Summarize aggregates rows into per-category summaries and the overall percentage
-// (mean of all attempted category percentages, one decimal). Categories with no
-// scored rows have Pct == 0 and count as zero in the overall mean.
+// (mean of all attempted category percentages, one decimal). Every attempted item
+// is in its category's denominator; errors and truncations contribute zero passes.
 func Summarize(rows []Row) (map[string]CategorySummary, float64) {
 	cats := map[string]*CategorySummary{}
 	var order []string
@@ -495,7 +498,7 @@ func Summarize(rows []Row) (map[string]CategorySummary, float64) {
 			order = append(order, r.Category)
 		}
 		c.Total++
-		switch WhyUnscored(r) {
+		switch incompleteReason(r) {
 		case "error":
 			c.Errors++
 		case "truncated":
@@ -520,10 +523,8 @@ func Summarize(rows []Row) (map[string]CategorySummary, float64) {
 	var pctCount int
 	for _, name := range order {
 		c := cats[name]
-		if c.Scored > 0 {
-			c.Pct = round1(100 * float64(c.Passed) / float64(c.Scored))
-		}
 		if c.Total > 0 {
+			c.Pct = round1(100 * float64(c.Passed) / float64(c.Total))
 			c.CoveragePct = round1(100 * float64(c.Scored) / float64(c.Total))
 			pctSum += c.Pct
 			pctCount++

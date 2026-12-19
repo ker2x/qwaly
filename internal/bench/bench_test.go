@@ -175,16 +175,22 @@ func TestRunStatusDropsFatalWhenCancelled(t *testing.T) {
 	}
 }
 
-func TestSummarizeKeysOnlyScoredRows(t *testing.T) {
+func TestSummarizeIncompleteRowsCountAsFailedButNotKeyStats(t *testing.T) {
 	rows := []Row{
 		{Category: "long", Ok: true, LongCorrect: 16, LongTotal: 16},
 		{Category: "long", Ok: false, FinishReason: "length", LongCorrect: 8, LongTotal: 16, LongStale: 2},
 		{Category: "long", Error: "HTTP 500", LongCorrect: 5, LongTotal: 16},
 	}
-	summary, _ := Summarize(rows)
+	summary, overall := Summarize(rows)
 	s := summary["long"]
-	if s.Scored != 1 || s.Truncated != 1 || s.Errors != 1 {
-		t.Errorf("counts: scored=%d truncated=%d errors=%d", s.Scored, s.Truncated, s.Errors)
+	if s.Total != 3 || s.Passed != 1 || s.Scored != 1 || s.Truncated != 1 || s.Errors != 1 {
+		t.Errorf("counts: total=%d passed=%d scored=%d truncated=%d errors=%d", s.Total, s.Passed, s.Scored, s.Truncated, s.Errors)
+	}
+	if s.Pct != 33.3 || overall != 33.3 {
+		t.Errorf("pct=%v overall=%v, want 33.3 (one pass, one truncation, one error)", s.Pct, overall)
+	}
+	if s.CoveragePct != 33.3 {
+		t.Errorf("coverage = %v, want 33.3 (one complete row out of three)", s.CoveragePct)
 	}
 	if s.KeysFound != 16 || s.KeysTotal != 16 || s.KeysStale != 0 {
 		t.Errorf("keys = found %d / total %d / stale %d, want 16/16/0", s.KeysFound, s.KeysTotal, s.KeysStale)
@@ -311,25 +317,53 @@ func TestRunStopsOnTrackLengthMismatch(t *testing.T) {
 	}
 }
 
-func TestRunMissingFinishReasonIsUnscored(t *testing.T) {
+func TestRunMissingFinishReasonCountsAsFailed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"}}]}\n\ndata: [DONE]\n\n"))
+		if len(body.Messages) == 1 && body.Messages[0].Content == "missing" {
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"}}]}\n\ndata: [DONE]\n\n"))
+			return
+		}
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 	}))
 	defer srv.Close()
-	items := []suite.Item{{ID: "qa-1", Category: "qa", Prompt: "q", Accept: []string{"1"}, Mode: "number", MaxTokens: 16}}
+	items := []suite.Item{
+		{ID: "qa-missing", Category: "qa", Prompt: "missing", Accept: []string{"1"}, Mode: "number", MaxTokens: 16},
+		{ID: "qa-pass", Category: "qa", Prompt: "pass", Accept: []string{"1"}, Mode: "number", MaxTokens: 16},
+	}
 	rec := Run(context.Background(), Options{URL: srv.URL, Model: "fake", Concurrency: 1}, items, NopReporter{})
-	if len(rec.Rows) != 1 {
-		t.Fatalf("rows = %d, want 1", len(rec.Rows))
+	if len(rec.Rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rec.Rows))
 	}
-	if rec.Rows[0].Error != "stream ended without finish_reason" {
-		t.Errorf("row error = %q, want missing-finish error", rec.Rows[0].Error)
+	rows := make(map[string]Row, len(rec.Rows))
+	for _, row := range rec.Rows {
+		rows[row.ID] = row
 	}
-	if rec.Rows[0].Ok {
-		t.Error("row without finish_reason must not pass")
+	if rows["qa-missing"].Error != "stream ended without finish_reason" || rows["qa-missing"].Ok {
+		t.Errorf("missing-finish row = %+v, want an error and no pass", rows["qa-missing"])
 	}
-	if got := rec.Summary["qa"]; got.Errors != 1 || got.Scored != 0 {
-		t.Errorf("QA summary = %+v, want one error and zero scored rows", got)
+	if !rows["qa-pass"].Ok || rows["qa-pass"].Error != "" {
+		t.Errorf("valid row = %+v, want a clean pass", rows["qa-pass"])
+	}
+	got := rec.Summary["qa"]
+	if got.Total != 2 || got.Passed != 1 || got.Scored != 1 || got.Errors != 1 || got.Truncated != 0 {
+		t.Errorf("QA summary = %+v, want one pass and one error out of two total rows", got)
+	}
+	if got.Pct != 50 || got.CoveragePct != 50 || rec.OverallPct != 50 {
+		t.Errorf("pct=%v coverage=%v overall=%v, want all 50", got.Pct, got.CoveragePct, rec.OverallPct)
+	}
+	if rec.ScoringVer != ScoringVersion || rec.ScoringVer < 2 {
+		t.Errorf("scoring version = %d, want current version %d (at least 2)", rec.ScoringVer, ScoringVersion)
 	}
 }
 

@@ -98,7 +98,8 @@ include a `warning` when reasoning was observed despite a thinking-off request;
 the terminal summary prints one run-level warning. The overall percentage is the
 mean of all attempted category percentages; a category with no scored rows counts
 as `0%`. Suite validation rejects track items whose `People` and `Track` lengths
-differ before any requests are sent.
+differ before any requests are sent. Streams that end without a `finish_reason`
+are marked as errors and excluded from scoring.
 
 Requests use `temperature: 0`, `top_p: 1`, `seed: 1234`, streaming with usage counts,
 and a per-item timeout of 120 s plus 150 ms per allowed output token. Each item's

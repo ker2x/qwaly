@@ -311,6 +311,28 @@ func TestRunStopsOnTrackLengthMismatch(t *testing.T) {
 	}
 }
 
+func TestRunMissingFinishReasonIsUnscored(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	items := []suite.Item{{ID: "qa-1", Category: "qa", Prompt: "q", Accept: []string{"1"}, Mode: "number", MaxTokens: 16}}
+	rec := Run(context.Background(), Options{URL: srv.URL, Model: "fake", Concurrency: 1}, items, NopReporter{})
+	if len(rec.Rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rec.Rows))
+	}
+	if rec.Rows[0].Error != "stream ended without finish_reason" {
+		t.Errorf("row error = %q, want missing-finish error", rec.Rows[0].Error)
+	}
+	if rec.Rows[0].Ok {
+		t.Error("row without finish_reason must not pass")
+	}
+	if got := rec.Summary["qa"]; got.Errors != 1 || got.Scored != 0 {
+		t.Errorf("QA summary = %+v, want one error and zero scored rows", got)
+	}
+}
+
 func TestRunRecordsOnlyAttemptedCategories(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)

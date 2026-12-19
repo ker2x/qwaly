@@ -402,11 +402,36 @@ func TestFinishOnlyChunkIsValid(t *testing.T) {
 	}
 }
 
+func TestMissingFinishReasonIsAnError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{name: "clean EOF", body: "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n"},
+		{name: "done without finish", body: "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: [DONE]\n\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16, Seed: 1234})
+			if res.Error != "stream ended without finish_reason" {
+				t.Errorf("error = %q, want missing-finish error", res.Error)
+			}
+			if res.Answer != "hello" {
+				t.Errorf("answer = %q, want hello", res.Answer)
+			}
+		})
+	}
+}
+
 func TestEmptyUsageFallsBackToDeltaTokens(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte(
-			"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n" +
+			"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\n" +
 				"data: {\"choices\":[],\"usage\":{}}\n\n" +
 				"data: [DONE]\n\n"))
 	}))

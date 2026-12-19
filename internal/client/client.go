@@ -336,6 +336,9 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 	if res.Error == "" && !sawChunk {
 		res.Error = "stream produced no chunks"
 	}
+	if res.Error == "" && res.FinishReason == "" {
+		res.Error = "stream ended without finish_reason"
+	}
 	if !res.CompletionTokensSeen {
 		res.CompletionTokens = deltaChunks
 	}

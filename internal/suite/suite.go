@@ -119,7 +119,20 @@ func Generate(categories []string, longSizes []int, longItems int) ([]Item, erro
 		}
 		items = append(items, gen...)
 	}
+	if err := ValidateItems(items); err != nil {
+		return nil, err
+	}
 	return items, nil
+}
+
+// ValidateItems checks invariants that would otherwise make grading unsafe.
+func ValidateItems(items []Item) error {
+	for _, item := range items {
+		if item.Category == "track" && len(item.People) != len(item.Track) {
+			return fmt.Errorf("invalid track item %q: People length %d does not match Track length %d", item.ID, len(item.People), len(item.Track))
+		}
+	}
+	return nil
 }
 
 func contains(list []string, s string) bool {

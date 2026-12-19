@@ -155,9 +155,13 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 		}
 		byCat[it.Category] = append(byCat[it.Category], it)
 	}
-	rep.RunStart(len(items))
-
 	fatal := ""
+	if err := suite.ValidateItems(items); err != nil {
+		fatal = err.Error()
+		rep.Message(fatal)
+	} else {
+		rep.RunStart(len(items))
+	}
 	catDur := map[string]int64{}
 	var attemptedCategories []string
 	for _, cat := range order {

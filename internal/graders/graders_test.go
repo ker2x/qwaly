@@ -153,6 +153,21 @@ func TestScoreTrack(t *testing.T) {
 	}
 }
 
+func TestScoreTrackLengthMismatch(t *testing.T) {
+	for _, tc := range []struct {
+		people   []string
+		expected []int64
+	}{
+		{people: []string{"Ana", "Bo"}, expected: []int64{1}},
+		{people: []string{"Ana"}, expected: []int64{1, 2}},
+	} {
+		ok, parsed, _, correct, total := ScoreTrack(tc.people, tc.expected, "Answer: Ana=1")
+		if ok || parsed != "People/Track length mismatch" || correct != 0 || total != len(tc.people) {
+			t.Errorf("ScoreTrack mismatch: ok=%v parsed=%q correct=%d total=%d", ok, parsed, correct, total)
+		}
+	}
+}
+
 func TestScoreQaModes(t *testing.T) {
 	if ScoreQa([]string{"391"}, "number", "391. Correction: I made an error, it is 5") {
 		t.Error("last number commits; this answer retracts")

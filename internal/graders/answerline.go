@@ -113,6 +113,9 @@ func ScoreArith(expected int64, expectedSteps []int64, reply string) (ok bool, p
 // person's count is right, graded by how many are.
 func ScoreTrack(people []string, expected []int64, reply string) (ok bool, parsed string, labeled bool, gradeCorrect, gradeTotal int) {
 	rest, labeled := lastAnswerRemainder(reply)
+	if len(people) != len(expected) {
+		return false, "People/Track length mismatch", labeled, 0, len(people)
+	}
 	correct := map[int]bool{}
 	var shown []string
 	for i, name := range people {

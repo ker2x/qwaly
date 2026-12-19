@@ -10,6 +10,7 @@ All notable changes to qwaly are documented here.
 - **Client:** parse Prometheus samples with quoted label values containing spaces or escaped characters ([#52](https://github.com/ker2x/qwaly/issues/52)).
 - **Bench:** save the effective concurrency after clamping non-positive values, so run metadata matches execution ([#56](https://github.com/ker2x/qwaly/issues/56)).
 - **Client/Bench:** detect reasoning despite thinking-off requests and add a run-level warning to run summaries ([#57](https://github.com/ker2x/qwaly/issues/57)).
+- **Suite/Bench:** reject mismatched `People`/`Track` lengths with a clear error before requests; `ScoreTrack` no longer panics ([#55](https://github.com/ker2x/qwaly/issues/55)).
 - **Bench:** stop the category loop on cancellation ([#16](https://github.com/ker2x/qwaly/issues/16), [`4080967`](https://github.com/ker2x/qwaly/commit/4080967)).
 - **Bench:** avoid a leading separator in empty grade details ([#28](https://github.com/ker2x/qwaly/issues/28), [`373ba43`](https://github.com/ker2x/qwaly/commit/373ba43)).
 - **UI:** clear stale server rates when `/metrics` fails ([#14](https://github.com/ker2x/qwaly/issues/14), [`b0a61c2`](https://github.com/ker2x/qwaly/commit/b0a61c2)).

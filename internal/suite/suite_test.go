@@ -11,6 +11,30 @@ import (
 	"testing"
 )
 
+func TestValidateItemsTrackLengthMismatch(t *testing.T) {
+	valid := []Item{{ID: "ok", Category: "track", People: []string{"Ana"}, Track: []int64{1}}}
+	if err := ValidateItems(valid); err != nil {
+		t.Fatalf("valid items rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		people []string
+		track  []int64
+		want   string
+	}{
+		{name: "shorter track", people: []string{"Ana", "Bo"}, track: []int64{1}, want: `invalid track item "bad": People length 2 does not match Track length 1`},
+		{name: "longer track", people: []string{"Ana"}, track: []int64{1, 2}, want: `invalid track item "bad": People length 1 does not match Track length 2`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			items := []Item{{ID: "bad", Category: "track", People: tc.people, Track: tc.track}}
+			err := ValidateItems(items)
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("ValidateItems error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestGenerateCounts(t *testing.T) {
 	items, err := Generate(Categories, []int{32768}, 3)
 	if err != nil {

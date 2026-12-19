@@ -265,6 +265,38 @@ func TestReasoningDespiteThinkingOffWarning(t *testing.T) {
 	}
 }
 
+func TestRunStopsOnTrackLengthMismatch(t *testing.T) {
+	var mu sync.Mutex
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests++
+		mu.Unlock()
+		http.Error(w, "unexpected request", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	items := []suite.Item{{
+		ID: "track-bad", Category: "track", Prompt: "track", MaxTokens: 16,
+		People: []string{"Ana", "Bo"}, Track: []int64{1},
+	}}
+	rec := Run(context.Background(), Options{URL: srv.URL, Model: "fake", Concurrency: 1}, items, NopReporter{})
+	if rec.Status != "failed" {
+		t.Errorf("status = %q, want failed", rec.Status)
+	}
+	if !strings.Contains(rec.Error, `invalid track item "track-bad": People length 2 does not match Track length 1`) {
+		t.Errorf("error = %q, want track length mismatch", rec.Error)
+	}
+	if len(rec.Rows) != 0 {
+		t.Errorf("rows = %d, want 0", len(rec.Rows))
+	}
+	mu.Lock()
+	gotRequests := requests
+	mu.Unlock()
+	if gotRequests != 0 {
+		t.Errorf("requests = %d, want 0", gotRequests)
+	}
+}
+
 func TestRunRecordsOnlyAttemptedCategories(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)

@@ -36,8 +36,10 @@ categories:
 | `long` | 3 per size | needle recall in a long filler document (8k–256k tokens) |
 | `tokenizer` | 44 | letter reversal, letter counting, binary conversion |
 
-Third-party datasets, provenance and licences are listed in `NOTICE.md`. The code is
-MIT-licensed (`LICENSE`).
+Third-party datasets, provenance and licences are listed in `NOTICE.md`. Original
+qwaly source code and content original to qwaly are licensed under **MIT + NO CLAUDE
+License (MITNC-1.0)** (`LICENSE`); third-party and sparkDash-derived material remains
+under its existing licenses.
 
 ## Build
 

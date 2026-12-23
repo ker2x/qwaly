@@ -390,6 +390,52 @@ func TestMetadataOnlyChunksAreAnError(t *testing.T) {
 	}
 }
 
+func TestMultilineSSE(t *testing.T) {
+	const events = "event: message\n" +
+		"data: {\"choices\":[\n" +
+		": keepalive\n" +
+		"data:{\"delta\":{\"content\":\"café\"}}]}\n\n" +
+		"data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"usage\":\n" +
+		"data: {\"completion_tokens\":7}}\n\n" +
+		"data: [DONE]\n\n"
+	for _, eol := range []string{"\n", "\r\n"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(strings.ReplaceAll(events, "\n", eol)))
+		}))
+		res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16})
+		srv.Close()
+		if res.Error != "" || res.Answer != "café" || res.FinishReason != "stop" ||
+			!res.CompletionTokensSeen || res.CompletionTokens != 7 {
+			t.Errorf("line ending %q: %+v", eol, res)
+		}
+	}
+}
+
+func TestSSEEventBoundaries(t *testing.T) {
+	const finish = "data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n"
+	for _, tc := range []struct {
+		name, body, wantError string
+	}{
+		{"unfinished at EOF", finish, "stream produced no chunks"},
+		{"blank line separates fragments", "data: {\"choices\":\n\ndata: [{\"finish_reason\":\"stop\"}]}\n\n", "stream produced no chunks"},
+		{"oversized event", strings.Repeat("data: "+strings.Repeat("x", 1024)+"\n", 4096) + "\n", "SSE event exceeds 4 MiB"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p"})
+			if res.Error != tc.wantError {
+				t.Errorf("error = %q, want %q", res.Error, tc.wantError)
+			}
+		})
+	}
+}
+
 func TestFinishOnlyChunkIsValid(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

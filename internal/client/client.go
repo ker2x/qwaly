@@ -239,23 +239,42 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 		return res
 	}
 
+	const maxEventSize = 4 * 1024 * 1024
 	sc := bufio.NewScanner(httpRes.Body)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	sc.Buffer(make([]byte, 0, 64*1024), maxEventSize)
+	var event []byte
 	sawChunk := false
 	deltaChunks := 0
 	sawDone := false
 	for sc.Scan() {
-		line := sc.Text()
-		if line == "" || !strings.HasPrefix(line, "data:") {
+		// SSE joins data fields with LF and dispatches only on a blank line.
+		if line := sc.Bytes(); len(line) != 0 {
+			field, value, _ := bytes.Cut(line, []byte(":"))
+			if string(field) != "data" {
+				continue
+			}
+			value = bytes.TrimPrefix(value, []byte(" "))
+			if len(event)+len(value) > maxEventSize {
+				if res.Error == "" {
+					res.Error = "SSE event exceeds 4 MiB"
+				}
+				break
+			}
+			event = append(event, value...)
+			event = append(event, '\n')
 			continue
 		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "[DONE]" {
+		data := bytes.TrimSpace(event)
+		event = event[:0]
+		if len(data) == 0 {
+			continue
+		}
+		if string(data) == "[DONE]" {
 			sawDone = true
 			break
 		}
 		var ch chunk
-		if err := json.Unmarshal([]byte(data), &ch); err != nil {
+		if err := json.Unmarshal(data, &ch); err != nil {
 			continue
 		}
 		hasPayload := false

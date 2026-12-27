@@ -255,6 +255,13 @@ func TestMmluLetters(t *testing.T) {
 		{"**Answer: (C)**", "C"},
 		{"**Answer: D** extra", ""},
 		{"**Answer: B** or C", ""},
+		// label letters are case-insensitive on both "Answer:" and "Answer is" forms (issue #39)
+		{"Answer: b", "B"},
+		{"Answer is B", "B"},
+		{"answer is b", "B"},
+		{"the answer is d.", "D"},
+		{"Answer: b cat", ""},
+		{"Answer: b or c", ""},
 	}
 	for _, c := range cases {
 		if got := ParseMmluAnswer(c.reply); got != c.want {

@@ -15,6 +15,7 @@ All notable changes to qwaly are documented here.
 - **CLI:** reject unexpected positional arguments instead of ignoring them and later flags ([#33](https://github.com/ker2x/qwaly/issues/33)).
 - **Client/Bench:** detect reasoning despite thinking-off requests and add a run-level warning to run summaries ([#57](https://github.com/ker2x/qwaly/issues/57)).
 - **Suite/Bench:** reject mismatched `People`/`Track` lengths with a clear error before requests; `ScoreTrack` no longer panics ([#55](https://github.com/ker2x/qwaly/issues/55)).
+- **Graders:** MMLU label letters accept any case (`Answer: b` commits to B) and the "Answer is" phrasing commits on the label path, removing the earlier asymmetry where `Answer: b` was rejected while `answer is b` passed via the fallback; bump the scoring version to 3 ([#39](https://github.com/ker2x/qwaly/issues/39)).
 - **Graders:** compare QA list integers without int64 overflow aliasing ([#54](https://github.com/ker2x/qwaly/issues/54)).
 - **Bench:** stop the category loop on cancellation ([#16](https://github.com/ker2x/qwaly/issues/16), [`4080967`](https://github.com/ker2x/qwaly/commit/4080967)).
 - **Bench:** avoid a leading separator in empty grade details ([#28](https://github.com/ker2x/qwaly/issues/28), [`373ba43`](https://github.com/ker2x/qwaly/commit/373ba43)).

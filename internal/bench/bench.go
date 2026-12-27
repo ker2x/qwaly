@@ -130,7 +130,7 @@ const (
 	maxConsecutiveErrors = 8
 	defaultRequestSeed   = 1234
 	SuiteVersion         = 1
-	ScoringVersion       = 2 // v2: errors and truncations count as failed tests in Pct.
+	ScoringVersion       = 3 // v2: errors and truncations count as failed tests in Pct. v3: MMLU label letters are case-insensitive and the "Answer is" phrasing commits.
 )
 
 type runner struct {

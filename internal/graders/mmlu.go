@@ -11,9 +11,10 @@ import (
 )
 
 // Letter-answer scoring for multiple-choice items (MMLU style). A line commits when it
-// says "Answer: B", "**Answer: (B)**", "The correct answer is (B) foo", "Answer: B.
-// Paris". A bare letter must be uppercase and followed by end-of-line or punctuation
-// ("Answer: A cat" is not A). A hedge after the letter ("B or C") rejects the line.
+// says "Answer: B", "Answer is b", "The correct answer is (B) foo", "Answer: B.
+// Paris". Both "Answer:" and "Answer is" labels commit, and the letter is case-insensitive
+// there ("Answer: b" commits to B). A bare letter must be followed by end-of-line or
+// punctuation ("Answer: A cat" is not A). A hedge after the letter ("B or C") rejects the line.
 
 var mmluLabelRe = regexp.MustCompile(`(?i)\banswer\b[*\s]*(?::|is)`)
 
@@ -69,9 +70,6 @@ func mmluLetter(rawLine string) string {
 		letter = line[m[2]:m[3]]
 	} else {
 		letter = line[m[4]:m[5]]
-		if strings.ToUpper(letter) != letter { // a bare lowercase letter is not a commitment
-			return ""
-		}
 		// JS: ([A-J])(?![A-Za-z0-9]) — hand-rolled lookahead check.
 		if r, more := nextRune(line, m[5]); more && isAlnumASCII(r) {
 			return ""

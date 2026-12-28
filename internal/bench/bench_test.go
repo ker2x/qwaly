@@ -491,6 +491,33 @@ func TestSummaryHasCategoryRates(t *testing.T) {
 	}
 }
 
+// TestTTFTOmittedWhenNothingStreamed pins #26: an item whose stream carried no
+// content must omit ttftMs in the run JSON instead of serializing the client's
+// internal -1 sentinel.
+func TestTTFTOmittedWhenNothingStreamed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":0}}\n\ndata: [DONE]\n\n"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	items := []suite.Item{{ID: "qa-empty", Category: "qa", Prompt: "q", Accept: []string{"1"}, Mode: "number", MaxTokens: 8}}
+	rec := Run(context.Background(), Options{URL: srv.URL + "/v1", Model: "fake", Concurrency: 1}, items, nil)
+	if len(rec.Rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(rec.Rows))
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "ttftMs") {
+		t.Errorf("ttftMs must be omitted when nothing streamed: %s", b)
+	}
+}
+
 // TestZeroPromptUsageNotEstimated: when the server reports usage with zero prompt
 // tokens, the measured value must not be replaced by a byte-length estimate.
 func TestZeroPromptUsageNotEstimated(t *testing.T) {

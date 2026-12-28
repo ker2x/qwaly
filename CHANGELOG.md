@@ -6,6 +6,10 @@ All notable changes to qwaly are documented here.
 
 ### Fixed
 
+- **Graders:** long-context scoring with a single fact no longer fails every item; the other-names segment filter is skipped when there are no other names instead of compiling to an empty alternation that matched everywhere ([#46](https://github.com/ker2x/qwaly/issues/46)).
+
+- **Bench:** a row no longer serializes `ttftMs: -1` when nothing streamed; the field is omitted instead ([#26](https://github.com/ker2x/qwaly/issues/26)).
+- **Docs:** corrected the `--long-items` depth wording (three depths cycle, items 4–5 reuse them), documented that errored rows may carry no reply text, that reasoning-only failures store a placeholder, and that `ttftMs` appears only for streamed content; the NOTICE now states scores are broadly — not exactly — comparable with sparkDash, since qwaly's graders diverge on purpose ([#26](https://github.com/ker2x/qwaly/issues/26)).
 - **UI:** the live `pp/s` and `tg/s` rates no longer decay to `0` while the server is only generating: idle `/metrics` intervals hold the last rate for ~15 s and then fall back to the local estimate instead of blending zero into the average ([#60](https://github.com/ker2x/qwaly/issues/60)).
 - **Bench:** the summary `pp/s` (`avgPpTps`) is now the mean per-request prompt rate estimated from `promptTokens / TTFT` (a lower bound under concurrency > 1) instead of prompt tokens over category wall-clock time, which fell as replies got longer; the old aggregate is preserved as `aggPpTps` ([#60](https://github.com/ker2x/qwaly/issues/60)).
 

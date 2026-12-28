@@ -111,4 +111,15 @@ func TestLongRecallScoring(t *testing.T) {
 	if !ok || c != 2 {
 		t.Errorf("parenthetical aside: %v %d", ok, c)
 	}
+	// Single-fact items have no other names to filter; the empty alternation must
+	// not cut the segment before the code (#46).
+	one := []suite.LongFact{{Name: "otter", Code: "12345"}}
+	ok, c, tot, stale = ScoreLong(one, "Answer: otter 12345")
+	if !ok || c != 1 || tot != 1 || stale != 0 {
+		t.Errorf("single fact: %v %d/%d stale %d", ok, c, tot, stale)
+	}
+	ok, c, tot, _ = ScoreLong(one, "Answer: otter 99999")
+	if ok || c != 0 || tot != 1 {
+		t.Errorf("single fact wrong code: %v %d/%d", ok, c, tot)
+	}
 }

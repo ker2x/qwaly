@@ -67,8 +67,9 @@ Flags:
   long-context items always run one at a time)
 - `--long-sizes 32768` — comma-separated sizes for long items: 8192, 16384, 32768,
   65536, 131072, 262144
-- `--long-items N` — items per long size, 1–5 (default 3; each puts its needles at a
-  different depth)
+- `--long-items N` — items per long size, 1–5 (default 3; needles are placed at one of
+  three depths — `spread`, `early`, `middle` — cycling in order, so items 4 and 5
+  reuse the first two depths)
 - `--out DIR` — directory for run JSON files (default `./runs`)
 - `--api-key K` — bearer token if the endpoint requires one (or set `QWALY_API_KEY`;
   the flag wins)
@@ -102,7 +103,12 @@ the aggregate generation rate over the category's wall-clock time.
 
 At the end a per-category table is printed and the full run is written to
 `--out` as JSON: configuration, summary, and one row per item (pass/fail, detail,
-token counts, timing, reply hash, and the reply text for failed items). Run records
+token counts, timing, reply hash, and the reply text for failed items). Two caveats
+on stored text: an errored row may carry no reply text when nothing streamed before
+the failure, and a reasoning-only failure stores the placeholder
+`"(no visible answer — reasoning only)"` rather than the reasoning itself. The
+time-to-first-token field `ttftMs` appears on a row only when content actually
+streamed. Run records
 include a `warning` when reasoning was observed despite a thinking-off request;
 the terminal summary prints one run-level warning. The overall percentage is the
 mean of all attempted category percentages. Every attempted item counts in its

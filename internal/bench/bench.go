@@ -343,8 +343,12 @@ func (r *runner) runItem(ctx context.Context, item suite.Item) Row {
 		ReasoningTokens:             res.ReasoningTokens,
 		ReasoningDespiteThinkingOff: reasoningDespiteThinkingOff(item.Thinking, res),
 		DurationMs:                  time.Since(t0).Milliseconds(),
-		TTFTMs:                      res.TTFTMs,
 		Thinking:                    item.Thinking,
+	}
+	if res.TTFTMs >= 0 {
+		// The client uses -1 for "nothing streamed"; storing 0 lets `omitempty`
+		// drop the field instead of serializing a meaningless -1 (#26).
+		row.TTFTMs = res.TTFTMs
 	}
 	if res.Attempts > 1 {
 		row.Attempts = res.Attempts

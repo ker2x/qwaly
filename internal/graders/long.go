@@ -27,13 +27,20 @@ func longCodeFor(lines []string, name string, allNames []string) string {
 			others = append(others, regexp.QuoteMeta(n))
 		}
 	}
-	othersRe := regexp.MustCompile(`(?i)\b(?:` + strings.Join(others, "|") + `)\b`)
+	// With no other names the alternation would be empty and match everywhere,
+	// cutting the segment before the code — build the filter only when needed (#46).
+	var othersRe *regexp.Regexp
+	if len(others) > 0 {
+		othersRe = regexp.MustCompile(`(?i)\b(?:` + strings.Join(others, "|") + `)\b`)
+	}
 	got := ""
 	for _, line := range lines {
 		for _, m := range nameRe.FindAllStringIndex(line, -1) {
 			seg := line[m[1]:]
-			if next := othersRe.FindStringIndex(seg); next != nil {
-				seg = seg[:next[0]]
+			if othersRe != nil {
+				if next := othersRe.FindStringIndex(seg); next != nil {
+					seg = seg[:next[0]]
+				}
 			}
 			seg = parenAsideRe.ReplaceAllString(seg, " ")
 			codes := longCodeRe.FindAllString(seg, -1)

@@ -275,7 +275,10 @@ func (c *Client) chatStreamOnce(ctx context.Context, req ChatRequest, variant th
 		}
 		var ch chunk
 		if err := json.Unmarshal(data, &ch); err != nil {
-			continue
+			if res.Error == "" {
+				res.Error = "invalid SSE data in chat stream"
+			}
+			break
 		}
 		hasPayload := false
 		if ch.Model != "" {

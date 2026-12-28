@@ -413,13 +413,30 @@ func TestMultilineSSE(t *testing.T) {
 	}
 }
 
+func TestInvalidEventBeforeFinish(t *testing.T) {
+	const body = "data: {\"choices\":[{\"delta\":{\"content\":\"1\"}}]}\n\n" +
+		"data: {\"choices\":bad}\n\n" +
+		"data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: [DONE]\n\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	res := New(srv.URL, "").ChatStream(context.Background(), ChatRequest{Model: "m", Prompt: "p", MaxTokens: 16})
+	if res.Answer != "1" || res.Error != "invalid SSE data in chat stream" {
+		t.Fatalf("partial response: %+v", res)
+	}
+}
+
 func TestSSEEventBoundaries(t *testing.T) {
 	const finish = "data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n"
 	for _, tc := range []struct {
 		name, body, wantError string
 	}{
 		{"unfinished at EOF", finish, "stream produced no chunks"},
-		{"blank line separates fragments", "data: {\"choices\":\n\ndata: [{\"finish_reason\":\"stop\"}]}\n\n", "stream produced no chunks"},
+		{"blank line separates fragments", "data: {\"choices\":\n\ndata: [{\"finish_reason\":\"stop\"}]}\n\n", "invalid SSE data in chat stream"},
 		{"oversized event", strings.Repeat("data: "+strings.Repeat("x", 1024)+"\n", 4096) + "\n", "SSE event exceeds 4 MiB"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

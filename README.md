@@ -91,10 +91,14 @@ Example:
 ## Output
 
 While running, a live progress line is drawn on stderr: a pacman crossing the bar as
-items finish, with `ok` / `fail` / `err` counts, aggregate prompt-processing (`pp/s`)
-and token-generation (`tg/s`) rates, and an ETA for the current category. The rates
-come from the server's `/metrics` endpoint when it is available (polled every 5
-seconds), otherwise from the items finished so far.
+items finish, with `ok` / `fail` / `err` counts, prompt-processing (`pp/s`) and
+token-generation (`tg/s`) rates, and an ETA for the current category. The rates come
+from the server's `/metrics` endpoint when it is available (polled every 5 seconds,
+held while the server is busy generating but processing no prompts, and dropped in
+favor of the items finished so far after ~15 s of total inactivity). In the final
+table, `pp/s` is the mean per-request prompt rate (prompt tokens over time to first
+token), saved as `avgPpTps` alongside the wall-clock aggregate `aggPpTps`; `tg/s` is
+the aggregate generation rate over the category's wall-clock time.
 
 At the end a per-category table is printed and the full run is written to
 `--out` as JSON: configuration, summary, and one row per item (pass/fail, detail,

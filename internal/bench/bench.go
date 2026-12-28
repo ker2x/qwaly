@@ -87,8 +87,13 @@ type CategorySummary struct {
 	DurationMs       int64   `json:"durationMs,omitempty"`
 	PromptTokens     int64   `json:"promptTokens,omitempty"`
 	CompletionTokens int64   `json:"completionTokens,omitempty"`
-	AvgPPTps         float64 `json:"avgPpTps,omitempty"`
-	AvgTGTps         float64 `json:"avgTgTps,omitempty"`
+	// AvgPPTps is the mean per-request prompt rate estimated as promptTokens/TTFT
+	// over rows that measured both. It is a lower bound under concurrency > 1
+	// because TTFT includes queue wait. AvgTGTps and AggPPTps are aggregate token
+	// counts over the category's wall-clock time.
+	AvgPPTps  float64 `json:"avgPpTps,omitempty"`
+	AvgTGTps  float64 `json:"avgTgTps,omitempty"`
+	AggPPTps  float64 `json:"aggPpTps,omitempty"`
 }
 
 // Record is one finished run as written to disk.
@@ -189,8 +194,22 @@ func Run(ctx context.Context, opts Options, items []suite.Item, rep Reporter) *R
 		s.DurationMs = catDur[name]
 		if s.DurationMs > 0 {
 			sec := float64(s.DurationMs) / 1000
-			s.AvgPPTps = round1(float64(s.PromptTokens) / sec)
+			s.AggPPTps = round1(float64(s.PromptTokens) / sec)
 			s.AvgTGTps = round1(float64(s.CompletionTokens) / sec)
+		}
+		// Per-request prompt rate via TTFT: the wall-clock aggregate dilutes prompt
+		// processing with every second of generation, so pp/s falls as replies get
+		// longer instead of measuring prompt speed (#60).
+		var estSum float64
+		estN := 0
+		for _, r := range r.rowsOf(name) {
+			if r.TTFTMs > 0 && r.PromptTokens > 0 {
+				estSum += float64(r.PromptTokens) * 1000 / float64(r.TTFTMs)
+				estN++
+			}
+		}
+		if estN > 0 {
+			s.AvgPPTps = round1(estSum / float64(estN))
 		}
 		summary[name] = s
 	}

@@ -456,9 +456,17 @@ func TestRunSendsNoStorePolicyByDefault(t *testing.T) {
 func TestSummaryHasCategoryRates(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
-			time.Sleep(30 * time.Millisecond)
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50}}\n\ndata: [DONE]\n\n"))
+			fl, _ := w.(http.Flusher)
+			// Short prefill, long generation: TTFT (~5ms) and wall-clock (~310ms)
+			// must disagree, so the estimate and the aggregate are distinguishable.
+			time.Sleep(5 * time.Millisecond)
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"1\"}}]}\n\n"))
+			if fl != nil {
+				fl.Flush()
+			}
+			time.Sleep(300 * time.Millisecond)
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50}}\n\ndata: [DONE]\n\n"))
 			return
 		}
 		http.NotFound(w, r)
@@ -475,6 +483,11 @@ func TestSummaryHasCategoryRates(t *testing.T) {
 	}
 	if s.AvgPPTps <= 0 || s.AvgTGTps <= 0 {
 		t.Errorf("expected positive avg rates: %+v", s)
+	}
+	// AvgPPTps is the TTFT-based estimate (#60): ~100 tokens per ~5ms first token
+	// dwarfs the wall-clock aggregate over ~620ms of category time.
+	if s.AggPPTps <= 0 || s.AvgPPTps <= 10*s.AggPPTps {
+		t.Errorf("expected TTFT estimate well above aggregate: est=%v agg=%v", s.AvgPPTps, s.AggPPTps)
 	}
 }
 

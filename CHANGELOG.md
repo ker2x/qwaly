@@ -6,6 +6,9 @@ All notable changes to qwaly are documented here.
 
 ### Fixed
 
+- **UI:** the live `pp/s` and `tg/s` rates no longer decay to `0` while the server is only generating: idle `/metrics` intervals hold the last rate for ~15 s and then fall back to the local estimate instead of blending zero into the average ([#60](https://github.com/ker2x/qwaly/issues/60)).
+- **Bench:** the summary `pp/s` (`avgPpTps`) is now the mean per-request prompt rate estimated from `promptTokens / TTFT` (a lower bound under concurrency > 1) instead of prompt tokens over category wall-clock time, which fell as replies got longer; the old aggregate is preserved as `aggPpTps` ([#60](https://github.com/ker2x/qwaly/issues/60)).
+
 - **CLI:** treat SIGINT during `/models` discovery as cancellation (exit 130) instead of reporting an unreachable-endpoint error ([#50](https://github.com/ker2x/qwaly/issues/50)).
 - **Client:** parse Prometheus samples with quoted label values containing spaces or escaped characters ([#52](https://github.com/ker2x/qwaly/issues/52)).
 - **Bench:** save the effective concurrency after clamping non-positive values, so run metadata matches execution ([#56](https://github.com/ker2x/qwaly/issues/56)).

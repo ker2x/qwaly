@@ -29,13 +29,33 @@ func waitFor(t *testing.T, deadline time.Duration, cond func() bool) bool {
 
 func TestRateEMASeedsFromFirstSample(t *testing.T) {
 	var ema rateEMA
-	pp, tg := ema.update(100, 20)
+	pp, tg := ema.update(true, 100, true, 20)
 	if pp != 100 || tg != 20 {
 		t.Fatalf("first sample = (%v, %v), want (100, 20)", pp, tg)
 	}
-	pp, tg = ema.update(200, 40)
+	pp, tg = ema.update(true, 200, true, 40)
 	if pp != 150 || tg != 30 {
 		t.Errorf("second sample = (%v, %v), want (150, 30)", pp, tg)
+	}
+}
+
+// TestRateEMAHoldsInactiveChannel pins the #60 fix: a zero-delta interval holds
+// the channel's value instead of blending in a zero rate, per channel.
+func TestRateEMAHoldsInactiveChannel(t *testing.T) {
+	var ema rateEMA
+	ema.update(true, 100, true, 20)
+	pp, tg := ema.update(false, 0, true, 40)
+	if pp != 100 {
+		t.Errorf("pp = %v, want held at 100 while idle", pp)
+	}
+	if tg != 30 {
+		t.Errorf("tg = %v, want 30 (blend of 20 and 40)", tg)
+	}
+	// seeding: first active sample on tg only, pp stays unset-but-held at 0
+	var fresh rateEMA
+	pp, tg = fresh.update(false, 0, true, 50)
+	if pp != 0 || tg != 50 {
+		t.Errorf("fresh EMA = (%v, %v), want (0, 50)", pp, tg)
 	}
 }
 
@@ -109,6 +129,55 @@ func TestMetricsPollerClearsStaleRatesOnFailureAndMissingKeys(t *testing.T) {
 			<-done
 			t.Fatalf("mode %d: poller did not recover after failure", m)
 		}
+	}
+	cancel()
+	<-done
+}
+
+// TestMetricsPollerHoldsRatesThroughIdle pins #60: when the server's counters go
+// quiet (pure decode or a gap between items), the displayed rates are held for
+// idleClearIntervals, then cleared so the local estimate takes over — they must
+// not decay toward zero. Recovery after resumed activity must re-seed.
+func TestMetricsPollerHoldsRatesThroughIdle(t *testing.T) {
+	var grow atomic.Bool
+	var n atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v := int64(0)
+		if grow.Load() {
+			v = n.Add(100)
+		}
+		fmt.Fprintf(w, "llamacpp:prompt_tokens_total %d\nllamacpp:tokens_predicted_total %d\n", 1000+v, v)
+	}))
+	defer srv.Close()
+	var buf bytes.Buffer
+	rep := &PacReporter{w: &buf, width: 100}
+	rep.CategoryStart("qa", "QA", 4, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := startMetricsPoller(ctx, srv.URL+"/v1", "", rep, 5*time.Millisecond)
+	rates := func() (bool, float64) {
+		rep.mu.Lock()
+		defer rep.mu.Unlock()
+		return rep.serverSet, rep.serverPP
+	}
+	grow.Store(true)
+	if !waitFor(t, 2*time.Second, func() bool { set, pp := rates(); return set && pp > 0 }) {
+		cancel()
+		<-done
+		t.Fatal("poller never set positive server rates")
+	}
+	grow.Store(false) // counters freeze: pure-decode/idle intervals
+	if !waitFor(t, 2*time.Second, func() bool { set, _ := rates(); return !set }) {
+		cancel()
+		<-done
+		t.Fatal("rates were not cleared after the idle grace period")
+	}
+	// a single idle interval right after activity must not have zeroed pp on the
+	// way through: re-grow and confirm the EMA re-seeds to a positive rate.
+	grow.Store(true)
+	if !waitFor(t, 2*time.Second, func() bool { set, pp := rates(); return set && pp > 0 }) {
+		cancel()
+		<-done
+		t.Fatal("poller did not recover with positive rates after activity resumed")
 	}
 	cancel()
 	<-done
